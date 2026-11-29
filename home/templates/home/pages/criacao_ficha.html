@@ -1,0 +1,350 @@
+{% extends 'home/base.html' %}
+{% load static %}
+
+{% block title %}{% if pathbuilder %}Pathbuilder{% elif recriar_personagem %}Recriar nível 1{% else %}Criar personagem{% endif %} · Bonfire Tales RPG{% endblock %}
+{% block body_class %}bft-creator{% endblock %}
+{% block main_class %}bft-character-main{% endblock %}
+{% block content %}
+<section class="character-creator animate-fade-in">
+  <div class="character-breadcrumb"><a href="{% url 'personagens' %}">Meus personagens</a><span aria-hidden="true">/</span><span>{% if pathbuilder %}Laboratório{% else %}Criar personagem{% endif %}</span></div>
+  <header class="character-hero mb-4 border-b border-[var(--stroke)] pb-4">
+    <div class="character-hero-mark" aria-hidden="true"><img src="{% static 'brand/icon.png' %}" alt=""></div>
+    <p class="character-eyebrow">Uma nova história começa aqui</p>
+    <h1 class="font-serif text-2xl md:text-3xl font-bold text-[var(--ember)]">{% if pathbuilder %}Pathbuilder{% elif recriar_personagem %}Recriar nível 1{% else %}Criar personagem{% endif %}</h1>
+    <p class="mt-1 text-[var(--muted)] text-sm">{% if pathbuilder %}Monte a base de nível 1 para abrir o laboratório. As escolhas ficam neste navegador e são enviadas ao servidor para calcular a prévia; nenhuma ficha é criada.{% elif recriar_personagem %}Refaça as escolhas iniciais de {{ recriar_personagem.nome }} usando o mesmo criador e as regras atuais.{% else %}Monte seu personagem de nível 1, passo a passo — a prévia da ficha acompanha cada escolha.{% endif %}</p>
+    {% if not pathbuilder and not recriar_personagem %}<a href="{% url 'pathbuilder' %}" class="mt-2 inline-flex items-center rounded border border-[var(--stroke)] px-3 py-1.5 text-xs font-semibold text-[var(--muted)] hover:border-[var(--ember)] hover:text-[var(--text)]">Testar uma build de nível 1 a 20 sem salvar</a>{% endif %}
+  </header>
+  {% if character_preview %}<p class="character-local-note">Prévia local · catálogo de demonstração do projeto. Nenhuma ficha ou escolha é enviada ao servidor oficial.</p>{% endif %}
+
+  {% if recriar_personagem %}
+    <div class="mb-3 rounded border border-[var(--ember)]/50 bg-[var(--ember)]/10 px-3 py-2 text-sm text-[var(--text)]">
+      <strong>Somente a build será substituída.</strong> Aventuras, rank, moedas, aparência, história e itens obtidos depois da criação serão preservados. O personagem voltará ao nível 1 e a alteração poderá ser desfeita enquanto nenhuma mesa for jogada.
+    </div>
+  {% endif %}
+
+  {% if not logado %}
+    <div class="mb-3 rounded border border-[var(--spark)]/40 bg-[var(--spark)]/10 px-3 py-2 text-sm text-[var(--spark)]">
+      Você precisa estar <a href="/login/?next={{ request.path }}" class="font-semibold underline">logado</a> para salvar uma ficha. Pode montar à vontade — o salvar fica liberado depois do login.
+    </div>
+  {% endif %}
+
+  <div class="cf-layout">
+    <div class="cf-main">
+      <!-- Stepper (U1) -->
+      <nav class="cf-stepper" aria-label="Etapas da criação">
+        <ol id="cf-stepper">
+          <li class="cf-step-tab" data-step-tab="0" role="button" tabindex="0" aria-label="Etapa 1: Atributos" aria-current="step"><span class="cf-step-badge"><span>1</span></span><span class="cf-step-name">Atributos</span></li>
+          <li class="cf-step-tab" data-step-tab="1" role="button" tabindex="0" aria-label="Etapa 2: Raça"><span class="cf-step-badge"><span>2</span></span><span class="cf-step-name">Raça</span></li>
+          <li class="cf-step-tab" data-step-tab="2" role="button" tabindex="0" aria-label="Etapa 3: Classe"><span class="cf-step-badge"><span>3</span></span><span class="cf-step-name">Classe</span></li>
+          <li class="cf-step-tab" data-step-tab="3" role="button" tabindex="0" aria-label="Etapa 4: Antecedente"><span class="cf-step-badge"><span>4</span></span><span class="cf-step-name">Antecedente</span></li>
+          <li class="cf-step-tab" data-step-tab="4" role="button" tabindex="0" aria-label="Etapa 5: Talentos"><span class="cf-step-badge"><span>5</span></span><span class="cf-step-name">Talentos</span></li>
+          <li class="cf-step-tab" data-step-tab="5" role="button" tabindex="0" aria-label="Etapa 6: Revisão"><span class="cf-step-badge"><span>6</span></span><span class="cf-step-name">Revisão</span></li>
+        </ol>
+      </nav>
+
+      <form id="criador-form" class="space-y-3" method="post"
+            action="{% if pathbuilder %}{% url 'pathbuilder_iniciar' %}{% elif recriar_personagem %}{% url 'personagem_recriar_nivel_1' recriar_personagem.id_personagem %}{% else %}{% url 'criar_personagem' %}{% endif %}"
+            data-mode="{% if pathbuilder %}pathbuilder{% elif recriar_personagem %}rebuild{% else %}creator{% endif %}"
+            data-preview-url="{% url 'criar_personagem_preview' %}"
+            data-submit-label="{% if pathbuilder %}Abrir laboratório{% elif recriar_personagem %}Aplicar recriação{% else %}Criar Personagem{% endif %}"
+            data-authenticated="{{ logado|yesno:'true,false' }}">
+        {% csrf_token %}
+
+        <!-- ============ ETAPA 1 · Identidade + Atributos ============ -->
+        <div class="cf-step space-y-3" data-step="0">
+          <div class="cf-identity-card rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <label for="cf-nome" class="mb-1 block text-sm font-semibold uppercase tracking-wider text-[var(--muted)]">Nome do personagem</label>
+            <input id="cf-nome" type="text" maxlength="150" placeholder="Ex.: Durgan Pedra-Funda" value="{% if recriar_personagem %}{{ recriar_personagem.nome }}{% endif %}"
+                   class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-[var(--text)] focus:border-[var(--ember)] focus:outline-none">
+          </div>
+
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">01 · A base da sua aventura</p>
+            <h2 class="mb-1 font-serif text-lg font-bold text-[var(--ember)]">Atributos <span class="text-sm font-normal text-[var(--muted)]">(point-buy)</span></h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">Cada atributo começa em 8. Subir custa 1 ponto até 13; de 14 em diante, 2 pontos. Máx. 15 por atributo, {{ pb_max_pontos }} pontos no total.</p>
+            <div data-point-buy class="overflow-x-auto rounded-lg border border-[var(--stroke)] bg-[var(--bg0)]">
+              <table class="w-full min-w-[520px] border-collapse text-sm">
+                <thead>
+                  <tr class="bg-[var(--bg2)] text-[var(--muted)]">
+                    <th class="px-2.5 py-1.5 text-left font-semibold uppercase tracking-wider text-xs">Atributo</th>
+                    <th class="px-2.5 py-1.5 text-center font-semibold uppercase tracking-wider text-xs">Valor</th>
+                    <th class="px-2.5 py-1.5 text-center font-semibold uppercase tracking-wider text-xs">Modificador</th>
+                    <th class="px-2.5 py-1.5 text-center font-semibold uppercase tracking-wider text-xs">Custo</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--stroke)]">
+                  {% for sig, nome in atributos %}
+                  <tr data-attr="{{ sig }}" class="odd:bg-transparent even:bg-[var(--bg2)]/40">
+                    <td class="px-2.5 py-1.5 font-serif font-semibold text-[var(--text)]">{{ nome }} <span class="text-xs font-normal text-[var(--muted)]">({{ sig }})</span></td>
+                    <td class="px-2.5 py-1.5">
+                      <div class="mx-auto flex w-fit items-center gap-1.5 rounded border border-[var(--stroke)] bg-[var(--bg1)] px-2 py-1">
+                        <input data-score type="text" inputmode="numeric" readonly value="8"
+                               class="w-7 bg-transparent text-center text-base font-bold text-[var(--text)] focus:outline-none" aria-label="Valor de {{ nome }}">
+                        <div class="flex flex-col leading-none">
+                          <button type="button" data-inc class="px-2 py-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--ember)] disabled:opacity-30 disabled:hover:text-[var(--muted)]" aria-label="Aumentar {{ nome }}">▲</button>
+                          <button type="button" data-dec class="px-2 py-0.5 text-[11px] text-[var(--muted)] hover:text-[var(--ember)] disabled:opacity-30 disabled:hover:text-[var(--muted)]" aria-label="Diminuir {{ nome }}">▼</button>
+                        </div>
+                      </div>
+                    </td>
+                    <td data-mod class="px-2.5 py-1.5 text-center font-semibold text-[var(--spark)]">-1</td>
+                    <td data-cost class="px-2.5 py-1.5 text-center text-[var(--muted)]">0</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--stroke)] bg-[var(--bg2)]/50 px-3 py-2">
+                <button type="button" data-reset class="rounded border border-[var(--stroke)] bg-[var(--bg1)] px-3 py-2 text-sm font-semibold text-[var(--text)] hover:border-[var(--ember)] hover:text-[var(--ember)]">Reiniciar</button>
+                <span data-points-status role="status" class="text-xs font-semibold text-[var(--flame)]">Faltam {{ pb_max_pontos }} pontos</span>
+                <span class="text-sm font-semibold text-[var(--muted)]">Pontos: <strong data-points class="text-[var(--text)]">0</strong><span class="text-[var(--muted)]">/{{ pb_max_pontos }}</span></span>
+              </div>
+            </div>
+
+            <!-- ASI do antecedente -->
+            <div class="mt-2.5 mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span class="font-semibold uppercase tracking-wider text-[var(--muted)]">Forma do aumento</span>
+              <label class="inline-flex cursor-pointer items-center gap-1.5">
+                <input type="radio" name="cf-asi-modo" value="2/1" checked class="accent-[var(--ember)]"> <span class="text-[var(--text)]">+2 e +1</span>
+              </label>
+              <label class="inline-flex cursor-pointer items-center gap-1.5">
+                <input type="radio" name="cf-asi-modo" value="1/1/1" class="accent-[var(--ember)]"> <span class="text-[var(--text)]">+1 / +1 / +1</span>
+              </label>
+            </div>
+            <div class="grid gap-2 sm:grid-cols-3">
+              <div>
+                <label for="cf-asi2" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Aumento <span data-asi-major-label>+2</span> (antecedente)</label>
+                <select id="cf-asi2" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+              <div>
+                <label for="cf-asi1" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Aumento <span data-asi-minor-label>+1</span> (antecedente)</label>
+                <select id="cf-asi1" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+              <div data-asi3-wrap hidden>
+                <label for="cf-asi3" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Aumento <span data-asi-third-label>+1</span> (antecedente)</label>
+                <select id="cf-asi3" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+            </div>
+            <p class="mt-2 text-xs text-[var(--muted)]">Cada aumento vai num atributo diferente e soma por cima do point-buy.</p>
+          </div>
+          <div class="cf-step-err" data-step-err="0" hidden></div>
+        </div>
+
+        <!-- ============ ETAPA 2 · Raça ============ -->
+        <div class="cf-step space-y-3" data-step="1" hidden>
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">02 · De onde você vem</p>
+            <h2 class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Raça e Linhagem / Essência</h2>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <div>
+                <label for="cf-raca" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Raça</label>
+                <select id="cf-raca" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+              <div id="cf-linhagem-wrap" hidden>
+                <label for="cf-linhagem" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Linhagem</label>
+                <select id="cf-linhagem" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+              <div id="cf-essencia-wrap" hidden>
+                <label for="cf-essencia" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Essência</label>
+                <select id="cf-essencia" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+              <div id="cf-vertente-wrap" hidden>
+                <label for="cf-vertente" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Vertente elemental</label>
+                <select id="cf-vertente" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+              </div>
+            </div>
+            <div class="cf-info" id="cf-raca-info" hidden></div>
+            <div class="cf-info" id="cf-essencia-info" hidden></div>
+          </div>
+
+          <div id="cf-pericias-concedidas-wrap" hidden class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <h2 class="mb-1 font-serif text-lg font-bold text-[var(--ember)]">Perícias concedidas</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">Perícias que sua raça, linhagem ou essência já concede automaticamente (não contam nas escolhas de classe/antecedente).</p>
+            <div id="cf-pericias-concedidas" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <div id="cf-raca-escolhas-wrap" hidden class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <h2 class="mb-1 font-serif text-lg font-bold text-[var(--ember)]">Escolhas de Raça</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">Perícias, idiomas e ferramentas extras concedidos pela sua raça, linhagem ou essência.</p>
+            <div id="cf-raca-escolhas" class="space-y-2.5"></div>
+          </div>
+          <div class="cf-step-err" data-step-err="1" hidden></div>
+        </div>
+
+        <!-- ============ ETAPA 3 · Classe ============ -->
+        <div class="cf-step space-y-3" data-step="2" hidden>
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">03 · O seu caminho</p>
+            <h2 class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Classe</h2>
+            <div class="mb-2">
+              <label for="cf-classe" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Classe</label>
+              <select id="cf-classe" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+            </div>
+            <div class="cf-info" id="cf-classe-info" hidden></div>
+            <div id="cf-hunter-ability-wrap" hidden class="mt-3">
+              <label for="cf-hunter-ability" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Atributo de conjuração do Caçador</label>
+              <select id="cf-hunter-ability" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)]">
+                <option value="">— Selecione —</option><option value="int">Inteligência</option><option value="wis">Sabedoria</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <div class="mb-1 flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Perícias de classe <span data-skill-counter></span></span>
+            </div>
+            <div id="cf-classe-skills" class="grid grid-cols-1 gap-1 sm:grid-cols-2"></div>
+            <fieldset class="mt-2.5">
+              <legend class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Equipamento inicial</legend>
+              <label class="flex cursor-pointer items-start gap-1.5 rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm">
+                <input type="radio" name="equip_classe" value="inicial" checked class="mt-1">
+                <span><strong class="text-[var(--text)]">Equipamento inicial da classe</strong><span id="cf-equip-texto" class="block text-xs text-[var(--muted)]"></span></span>
+              </label>
+              <div id="cf-equip-choices" hidden class="mt-2 space-y-2 rounded border border-[var(--stroke)] bg-[var(--bg0)] p-2"></div>
+              <label class="mt-2 flex cursor-pointer items-center gap-1.5 rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm">
+                <input type="radio" name="equip_classe" value="ouro">
+                <span class="text-[var(--text)]"><span data-equip-gold-alt>150</span> PO no lugar do equipamento</span>
+              </label>
+            </fieldset>
+            <!-- Escolhas de classe dirigidas por tags pick:* (Maestria de Arma, Estilo de Luta,
+                 e qualquer pick:opcao:<tipo>:N do N1) — renderizadas genericamente pelo
+                 resolvedor (home.picks), um bloco por grupo. FONTE ÚNICA com o editar-ficha. -->
+            <div id="cf-pick-groups" hidden class="mt-2.5 space-y-2.5"></div>
+            <div id="cf-expertise-wrap" hidden class="mt-2.5">
+              <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Especialização <span data-expertise-counter></span></div>
+              <p class="mb-1.5 text-xs text-[var(--muted)]">Escolha perícias <strong>proficientes</strong> para dobrar o bônus de proficiência (expertise).</p>
+              <div id="cf-expertise" class="grid grid-cols-1 gap-1 sm:grid-cols-2"></div>
+            </div>
+            <p id="cf-armaduras-prof" hidden class="mt-2.5 text-xs text-[var(--muted)]"><span class="font-semibold uppercase tracking-wider text-[var(--muted)]">Proficiências de armadura:</span> <span data-armaduras-prof class="text-[var(--text)]"></span></p>
+            <p class="mt-2.5 text-xs text-[var(--muted)]">A CA é derivada da armadura/escudo que você <strong>comprar e equipar na ficha</strong>. Sem armadura, usa a defesa da classe (ou 10 + Des).</p>
+          </div>
+
+          <!-- Magias (apenas conjuradores) -->
+          <div id="cf-magias-wrap" hidden class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <h2 class="mb-1 font-serif text-lg font-bold text-[var(--ember)]">Magias</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">Escolha o repertório inicial indicado pela característica de conjuração da classe.</p>
+            <div id="cf-truques-sec" class="mb-2.5">
+              <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Truques <span data-truque-counter></span></div>
+              <div id="cf-truques" data-spell-picker="Buscar truques" class="grid max-h-60 grid-cols-1 gap-1 overflow-y-auto rounded border border-[var(--stroke)] bg-[var(--bg0)] p-1.5 sm:grid-cols-2"></div>
+            </div>
+            <div>
+              <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]"><span data-magia-label>Magias de 1º nível</span> <span data-magia-counter></span></div>
+              <div id="cf-magias" data-spell-picker="Buscar magias" class="grid max-h-60 grid-cols-1 gap-1 overflow-y-auto rounded border border-[var(--stroke)] bg-[var(--bg0)] p-1.5 sm:grid-cols-2"></div>
+            </div>
+            <div id="cf-preparadas-sec" hidden class="mt-2.5">
+              <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Preparadas do grimório <span data-preparada-counter></span></div>
+              <div id="cf-preparadas" data-spell-picker="Buscar magias do grim?rio para preparar" class="grid max-h-60 grid-cols-1 gap-1 overflow-y-auto rounded border border-[var(--stroke)] bg-[var(--bg0)] p-1.5 sm:grid-cols-2"></div>
+            </div>
+          </div>
+          <div class="cf-step-err" data-step-err="2" hidden></div>
+        </div>
+
+        <!-- ============ ETAPA 4 · Antecedente ============ -->
+        <div class="cf-step space-y-3" data-step="3" hidden>
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">04 · A história até aqui</p>
+            <h2 class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Antecedente</h2>
+            <div class="mb-2">
+              <label for="cf-antecedente" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Antecedente</label>
+              <select id="cf-antecedente" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+            </div>
+            <div class="cf-info" id="cf-antecedente-info" hidden></div>
+            <p id="cf-antecedente-resumo" class="mt-2 text-xs text-[var(--muted)]"></p>
+          </div>
+
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <div class="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Perícias do antecedente <span data-bgskill-counter></span></div>
+            <div id="cf-bg-skills" class="grid grid-cols-1 gap-1 sm:grid-cols-2"></div>
+            <div class="mt-2.5 mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">Idiomas / Ferramentas <span data-langtool-counter></span> <span data-langtool-hint class="font-normal normal-case text-[var(--muted)]"></span></div>
+            <div class="grid gap-2.5 sm:grid-cols-2">
+              <div>
+                <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]/80">Idiomas</div>
+                <div id="cf-idiomas-lang" class="grid grid-cols-1 gap-1"></div>
+              </div>
+              <div>
+                <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]/80">Ferramentas</div>
+                <div id="cf-idiomas-tool" class="grid grid-cols-1 gap-1"></div>
+              </div>
+            </div>
+          </div>
+          <div class="cf-step-err" data-step-err="3" hidden></div>
+        </div>
+
+        <!-- ============ ETAPA 5 · Talentos ============ -->
+        <div class="cf-step space-y-3" data-step="4" hidden>
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">05 · O que torna você único</p>
+            <h2 id="cf-talento-origem-heading" class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Talento de Origem</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">Concedido pelo antecedente — escolha um.</p>
+            <select id="cf-talento-origem" aria-labelledby="cf-talento-origem-heading" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+            <div id="cf-talento-origem-desc" class="bonfire-markdown mt-3 hidden rounded border border-[var(--stroke)] bg-[var(--bg0)] p-2 text-sm text-[var(--muted)]"></div>
+          </div>
+
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <h2 id="cf-talento-raca-heading" class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Talento de Raça <span class="text-sm font-normal text-[var(--muted)]">(nível 1)</span></h2>
+            <select id="cf-talento-raca" aria-labelledby="cf-talento-raca-heading" class="w-full rounded border border-[var(--stroke)] bg-[var(--bg0)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--ember)] focus:outline-none"></select>
+            <p id="cf-talento-raca-vazio" class="mt-2 hidden text-xs text-[var(--muted)]">Esta raça/linhagem/essência não tem talentos raciais de nível 1 cadastrados.</p>
+            <div id="cf-talento-raca-desc" class="bonfire-markdown mt-3 hidden rounded border border-[var(--stroke)] bg-[var(--bg0)] p-2 text-sm text-[var(--muted)]"></div>
+          </div>
+          <div id="cf-talento-magias-wrap" class="hidden rounded-lg border border-[var(--ember)]/50 bg-[var(--bg1)] p-3">
+            <h2 class="mb-1 font-serif text-base font-bold text-[var(--ember)]">Magias concedidas pelos talentos</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">As opções abaixo vêm diretamente das tags dos talentos escolhidos.</p>
+            <div id="cf-talento-magias" class="space-y-2"></div>
+          </div>
+          <div class="cf-step-err" data-step-err="4" hidden></div>
+        </div>
+
+        <!-- ============ ETAPA 6 · Revisão ============ -->
+        <div class="cf-step space-y-3" data-step="5" hidden>
+          <div class="rounded-lg border border-[var(--stroke)] bg-[var(--bg1)] p-3">
+            <p class="cf-chapter">06 · Pronto para a fogueira</p>
+            <h2 class="mb-2 font-serif text-lg font-bold text-[var(--ember)]">Revisão</h2>
+            <p class="mb-2 text-xs text-[var(--muted)]">{% if pathbuilder %}Confira a base que será usada na simulação. Pendências abaixo impedem a abertura do laboratório.{% elif recriar_personagem %}Confira a nova build de nível 1. Pendências abaixo impedem a recriação; progressão e registros de jogo permanecem preservados.{% else %}Confira a prévia ao lado — ela reflete exatamente a ficha que será criada. Pendências abaixo impedem o salvamento.{% endif %}</p>
+            <div id="cf-review" class="space-y-1 text-sm text-[var(--text)]"></div>
+          </div>
+          <div id="cf-erros" class="hidden rounded border border-[var(--flame)]/50 bg-[var(--flame)]/10 px-3 py-2 text-sm text-[var(--flame)]"></div>
+          <div class="cf-step-err" data-step-err="5" hidden></div>
+        </div>
+
+        <!-- Navegação de etapas -->
+        <div class="cf-stepnav">
+          <a href="{% if pathbuilder %}{% url 'home' %}{% elif recriar_personagem %}{% url 'ficha_detail' recriar_personagem.id_personagem %}{% else %}{% url 'personagens' %}{% endif %}" class="rounded border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--muted)] hover:text-[var(--text)]">Cancelar</a>
+          <button type="button" class="cf-btn" data-prev disabled>← Voltar</button>
+          <span class="cf-hint" id="cf-nav-hint"></span>
+          <span class="flex-1"></span>
+          <button type="button" class="cf-btn cf-btn-primary" data-next>Avançar →</button>
+          <button type="submit" id="cf-submit" class="cf-btn cf-btn-primary" hidden>{% if pathbuilder %}Abrir laboratório{% elif recriar_personagem %}Aplicar recriação{% else %}Criar Personagem{% endif %}</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Preview ao vivo (U4) -->
+    <aside class="cf-preview" id="cf-preview" aria-live="polite">
+      <div class="cf-preview-head">
+        <span class="cf-preview-title">Seu personagem</span>
+        <span class="cf-preview-status" id="cf-preview-status">nível 1</span>
+      </div>
+      <div class="cf-preview-body" id="cf-preview-body">
+        <div class="cf-preview-name" id="cf-preview-name">Novo personagem <span class="cf-preview-sub" id="cf-preview-sub"></span></div>
+        <div class="cf-vitals">
+          <div class="cf-vital accent"><span class="k">PV</span><span class="v" data-pv>—</span></div>
+          <div class="cf-vital accent"><span class="k">CA</span><span class="v" data-ca>—</span></div>
+          <div class="cf-vital"><span class="k">Prof.</span><span class="v" data-pb>+2</span></div>
+        </div>
+        <div class="cf-attrs" id="cf-preview-attrs"></div>
+        <div id="cf-preview-extra"></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+{{ catalogos|json_script:"cf-catalogos" }}
+<script>
+  window.POINT_BUY = { custo: {{ pb_custo|safe }}, maxPontos: {{ pb_max_pontos }}, min: {{ pb_min }}, max: {{ pb_max }} };
+</script>
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/pages/criador.css' %}?v=4">
+<link rel="stylesheet" href="{% static 'css/pages/characters-redesign.css' %}?v=4">
+<script src="{% static 'js/point_buy.js' %}?v=3" defer></script>
+<script src="{% static 'js/criador.js' %}?v=21" defer></script>
+{% endblock %}

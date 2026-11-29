@@ -1,0 +1,9 @@
+{% extends 'home/gestao/shell.html' %}{% load static %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/pages/master-moderation-review.css' %}?v=1"><script defer src="{% static 'js/master-moderation-review.js' %}?v=1"></script>{% endblock %}
+{% block gestao_content %}
+<header class="gestao-heading"><h1>Revisar galeria</h1><a class="gestao-button" href="{% url 'gestao:editorial' %}">Revisões editoriais</a></header>
+{% for work in works %}<article class="gestao-portal-section" id="work-{{ work.pk }}"><header class="gestao-section-heading"><h2>{{ work.titulo }}</h2><span>{{ work.mestre.username }} · {{ work.get_categoria_display }}</span></header>
+<p>{{ work.descricao }}</p><p><a class="gestao-button mh-text-link" href="{% url 'master_work_detail' work.pk %}">Ler trabalho completo</a></p>
+<form method="post" data-master-moderation="trabalho" action="{% url 'master_work_review' work.pk %}">{% csrf_token %}<input type="hidden" name="revisao" value="{{ work.revisao }}"><div class="gestao-field"><label for="note-{{ work.pk }}">Retorno privado ao autor</label><input id="note-{{ work.pk }}" name="nota" maxlength="500"></div><div class="gestao-actions"><button class="gestao-button gestao-primary" name="acao" value="aprovar">Aprovar publicação</button><button class="gestao-button" name="acao" value="ajustes">Pedir ajustes</button></div></form></article>{% empty %}<p class="gestao-portal-empty">Nenhum trabalho aguardando revisão.</p>{% endfor %}
+{% include 'home/partials/master_moderation_review.html' %}
+{% endblock %}

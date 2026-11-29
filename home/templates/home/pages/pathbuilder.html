@@ -1,0 +1,253 @@
+{% extends 'home/base.html' %}
+{% load static %}
+
+{% comment %}LABORATÓRIO DE BUILDS (redesenho de julho).
+
+Fluxo = o padrão do CRIADOR: stepper no topo, cartões de escolha com descrição expansível
+no lugar, contadores/orçamento inline, erro na própria etapa. Nada de "busca → select →
+Adicionar".
+
+Prévia = A FICHA. O servidor devolve o markup dos partials da aba Ficha
+(`_pathbuilder_folha.html`) e o cliente só injeta em `#pb-folha`. O laboratório não tem
+markup de ficha nenhum — é impossível haver drift.{% endcomment %}
+
+{% block main_class %}pb-main flex-1 w-full mx-auto px-3 md:px-5 py-4{% endblock %}
+
+{% block content %}
+<section class="pb animate-fade-in" id="pathbuilder-app">
+
+  <header class="pb-head">
+    <div class="pb-head-id">
+      <p class="pb-eyebrow">Laboratório de builds</p>
+      <h1>Pathbuilder</h1>
+    </div>
+    <div class="pb-head-tools">
+      <div class="pb-variant" role="tablist" aria-label="Variante da build">
+        <button type="button" role="tab" class="pb-variant-tab" data-build-tab="0">Build A</button>
+        <button type="button" role="tab" class="pb-variant-tab" data-build-tab="1">Build B</button>
+      </div>
+      <button type="button" class="pb-btn" id="pb-clone" title="Copiar a build ativa para a outra variante">Duplicar</button>
+      <select id="pb-saved-builds" class="pb-select-inline" aria-label="Versões salvas">
+        <option value="">Versões salvas</option>
+      </select>
+      <button type="button" class="pb-btn" id="pb-save" title="Guardar até 30 versões neste navegador">Salvar</button>
+      <button type="button" class="pb-btn" id="pb-delete-save" disabled>Excluir</button>
+      <button type="button" class="pb-btn" id="pb-export">Exportar</button>
+      <label class="pb-btn pb-file-btn" for="pb-import">Importar</label>
+      <input type="file" id="pb-import" accept="application/json,.json" hidden>
+      <button type="button" class="pb-btn" id="pb-reset">Zerar</button>
+    </div>
+  </header>
+  <p class="pb-muted pb-save-status" id="pb-save-status" role="status" aria-live="polite"></p>
+  <p class="pb-muted">As builds ficam no armazenamento deste navegador e podem ser exportadas.
+    Cada prévia envia a base e a build ao servidor para calcular a ficha; a simulação não salva personagem.</p>
+
+  {# ---------- sem base nesta aba: não é beco sem saída, é um convite ---------- #}
+  <div class="pb-empty" id="pb-empty" hidden>
+    <h2>Este laboratório precisa de uma base</h2>
+    <p>A base é o nível 1 do personagem: atributos, raça, classe e antecedente. Ela é montada
+       no criador e fica no armazenamento deste navegador. A prévia é calculada no servidor;
+       nenhuma ficha é salva.</p>
+    <a href="{% url 'pathbuilder' %}" class="pb-btn pb-btn-primary">Montar base no criador</a>
+  </div>
+
+  <div class="pb-workspace" id="pb-workspace" hidden>
+
+    {# =============== COLUNA DO EDITOR =============== #}
+    <div class="pb-editor">
+
+      {# stepper (mesmo padrão do criador: etapa clicável, badge de estado, erro na etapa) #}
+      <nav class="pb-stepper" aria-label="Etapas da build">
+        <ol id="pb-stepper">
+          <li class="pb-step-tab" data-step-tab="0" role="button" tabindex="0" aria-current="step" aria-label="Etapa 1: Base"><span class="pb-step-badge"><span>1</span></span><span class="pb-step-name">Base</span></li>
+          <li class="pb-step-tab" data-step-tab="1" role="button" tabindex="0"><span class="pb-step-badge"><span>2</span></span><span class="pb-step-name">Progressão</span></li>
+          <li class="pb-step-tab" data-step-tab="2" role="button" tabindex="0"><span class="pb-step-badge"><span>3</span></span><span class="pb-step-name">Escolhas</span></li>
+          <li class="pb-step-tab" data-step-tab="3" role="button" tabindex="0"><span class="pb-step-badge"><span>4</span></span><span class="pb-step-name">Aumentos</span></li>
+          <li class="pb-step-tab" data-step-tab="4" role="button" tabindex="0"><span class="pb-step-badge"><span>5</span></span><span class="pb-step-name">Equipamento</span></li>
+          <li class="pb-step-tab" data-step-tab="5" role="button" tabindex="0"><span class="pb-step-badge"><span>6</span></span><span class="pb-step-name">Magias</span></li>
+          <li class="pb-step-tab" data-step-tab="6" role="button" tabindex="0"><span class="pb-step-badge"><span>7</span></span><span class="pb-step-name">Revisão</span></li>
+        </ol>
+      </nav>
+
+      {# ---------- ETAPA 1 · Base ---------- #}
+      <div class="pb-step" data-step="0">
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Base de nível 1</h2>
+            <a href="{% url 'pathbuilder' %}" class="pb-text-btn">Trocar base →</a>
+          </div>
+          <p class="pb-card-hint">Montada no criador e guardada neste navegador. A prévia
+             é calculada no servidor e desfeita ao fim da requisição.</p>
+          <div class="pb-base-grid" id="pb-base-grid"></div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head"><h2>Modo de validação</h2></div>
+          <div class="pb-segmented" id="pb-mode">
+            <button type="button" data-build-mode="sandbox">Livre</button>
+            <button type="button" data-build-mode="regras">Pelas regras</button>
+          </div>
+          <p class="pb-card-hint" id="pb-mode-hint"></p>
+        </div>
+      </div>
+
+      {# ---------- ETAPA 2 · Progressão ---------- #}
+      <div class="pb-step" data-step="1" hidden>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Níveis por classe</h2>
+            <span class="pb-counter" id="pb-total-level">Nível 1 / 20</span>
+          </div>
+          <p class="pb-card-hint">A classe inicial vem da base. Cada linha sobe/desce o nível
+             da classe; a subclasse aparece como escolha direta no nível em que libera.</p>
+          <div id="pb-classes" class="pb-stack"></div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head"><h2>Multiclasse</h2></div>
+          <div class="pb-picker" data-picker="classe">
+            <input type="search" class="pb-search" data-picker-search placeholder="Filtrar classes" aria-label="Filtrar classes">
+            <div class="pb-options" data-picker-list></div>
+          </div>
+        </div>
+      </div>
+
+      {# ---------- ETAPA 3 · Escolhas declaradas pelas tags ---------- #}
+      <div class="pb-step" data-step="2" hidden>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Escolhas da build</h2>
+            <span class="pb-counter" id="pb-choice-count">—</span>
+          </div>
+          <p class="pb-card-hint">As mesmas escolhas que a ficha pede (estilo de luta, maestria,
+             metamagia, manobras…), servidas pelo resolvedor de picks. Clique para escolher.</p>
+          <p id="pb-choice-feedback" class="pb-card-hint" role="status" aria-live="polite" hidden></p>
+          <div id="pb-choices" class="pb-stack"></div>
+        </div>
+      </div>
+
+      {# ---------- ETAPA 4 · Aumentos e talentos (orçamento gasto aqui) ---------- #}
+      <div class="pb-step" data-step="3" hidden>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2 id="pb-asi-title">Atributo ou talento</h2>
+            <span class="pb-counter" id="pb-asi-counter">—</span>
+          </div>
+          <p class="pb-card-hint" id="pb-asi-hint">Cada slot de ASI vale 2 pontos — ou um talento livre no lugar.</p>
+          <div id="pb-attributes" class="pb-attr-grid"></div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Talentos livres</h2>
+            <span class="pb-counter" id="pb-talent-counter">—</span>
+          </div>
+          <div class="pb-picker" data-picker="talento">
+            <p id="pb-action-feedback" class="pb-card-hint" role="status" aria-live="polite" hidden></p>
+            <input type="search" class="pb-search" data-picker-search placeholder="Filtrar talentos por nome ou tipo" aria-label="Filtrar talentos">
+            <div class="pb-options" data-picker-list></div>
+          </div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Talentos raciais por n&#237;vel</h2>
+          </div>
+          <p class="pb-card-hint">Os marcos concedidos pela ra&#231;a, linhagem ou ess&#234;ncia usam o mesmo conjunto de op&#231;&#245;es do level-up.</p>
+          <div id="pb-racial-talents" class="pb-stack"></div>
+        </div>
+      </div>
+
+      {# ---------- ETAPA 5 · Equipamento ---------- #}
+      <div class="pb-step" data-step="4" hidden>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Itens da build</h2>
+            <span class="pb-counter" id="pb-attune-counter">—</span>
+          </div>
+          <p class="pb-card-hint">Equipar e sintonizar muda a ficha derivada (CA, ataques,
+             bônus de item). Clique no item para adicionar; os controles ficam na linha dele.</p>
+          <div id="pb-items" class="pb-stack"></div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Catálogo de itens</h2>
+            <div class="pb-segmented pb-segmented-sm" id="pb-item-kind">
+              <button type="button" data-item-kind="mundano">Mundanos</button>
+              <button type="button" data-item-kind="magico">Mágicos</button>
+            </div>
+          </div>
+          <div class="pb-picker" data-picker="item">
+            <input type="search" class="pb-search" data-picker-search placeholder="Filtrar itens" aria-label="Filtrar itens">
+            <div class="pb-options" data-picker-list></div>
+          </div>
+        </div>
+      </div>
+
+      {# ---------- ETAPA 6 · Magias ---------- #}
+      <div class="pb-step" data-step="5" hidden>
+        <div class="pb-card">
+          <div class="pb-card-head">
+            <h2>Magias da build</h2>
+            <span class="pb-counter" id="pb-spell-counter">—</span>
+          </div>
+          <div id="pb-spells" class="pb-stack"></div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-card-head"><h2>Grimório</h2></div>
+          <label class="pb-card-hint" for="pb-spell-class">Classe que adiciona a magia</label>
+          <select id="pb-spell-class" class="pb-select-inline" aria-label="Classe que adiciona a magia">
+            <option value="">Escolha uma classe</option>
+          </select>
+          <div class="pb-picker" data-picker="magia">
+            <input type="search" class="pb-search" data-picker-search placeholder="Filtrar magias por nome PT/EN, escola ou nível" aria-label="Filtrar magias por nome em português ou inglês, escola ou nível" aria-controls="pb-spell-options">
+            <p id="pb-spell-results" class="pb-muted" role="status" aria-live="polite"></p>
+            <div id="pb-spell-options" class="pb-options" data-picker-list></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pb-step" data-step="6" hidden>
+        <div class="pb-card">
+          <h2>Revisar simulação</h2>
+          <p id="pb-review-status" role="status" aria-live="polite"></p>
+          <button type="button" class="pb-btn pb-btn-primary" id="pb-conclude">Concluir simulação</button>
+        </div>
+      </div>
+      {# validação da etapa: erro fica ONDE se resolve, como no criador #}
+      <div class="pb-step-err" id="pb-step-err" hidden></div>
+
+      <div class="pb-stepnav">
+        <button type="button" class="pb-btn" data-step-prev disabled>← Voltar</button>
+        <span class="pb-stepnav-hint" id="pb-stepnav-hint"></span>
+        <span class="pb-stepnav-fill"></span>
+        <button type="button" class="pb-btn pb-btn-primary" data-step-next>Avançar →</button>
+      </div>
+    </div>
+
+    {# =============== COLUNA DA FICHA (markup do servidor) =============== #}
+    <div class="pb-sheet" id="pb-sheet">
+      <div class="pb-sheet-bar">
+        <span class="pb-sheet-title">Ficha simulada</span>
+        <span class="pb-sheet-status" id="pb-status">Derivando…</span>
+        <button type="button" class="pb-text-btn" id="pb-retry-preview" hidden>Tentar novamente</button>
+        <button type="button" class="pb-text-btn" id="pb-sheet-collapse" aria-expanded="true">ocultar</button>
+      </div>
+      <div class="pb-sheet-diff" id="pb-diff" hidden></div>
+      <div class="pb-sheet-body" id="pb-folha"></div>
+    </div>
+  </div>
+</section>
+
+{{ catalogos|json_script:"pb-catalogs" }}
+<script>
+  window.PATHBUILDER_PREVIEW_URL = "{% url 'pathbuilder_preview' %}";
+  window.PATHBUILDER_DETALHE_URL = "{% url 'pathbuilder_detalhe' %}";
+  window.PATHBUILDER_START_URL = "{% url 'pathbuilder' %}";
+  window.CSRF_TOKEN = "{{ csrf_token }}";
+</script>
+{% endblock %}
+
+{% block extra_head %}
+{% comment %}A prévia É a ficha: o CSS da ficha vem inteiro, sem cópia. pathbuilder.css só
+tem o cromo do laboratório (stepper, cartões de escolha, painel).{% endcomment %}
+<link rel="stylesheet" href="{% static 'css/pages/ficha.css' %}?v=14">
+<link rel="stylesheet" href="{% static 'css/pages/pathbuilder.css' %}?v=4">
+<script src="{% static 'js/pathbuilder.js' %}?v=6" defer></script>
+{% endblock %}

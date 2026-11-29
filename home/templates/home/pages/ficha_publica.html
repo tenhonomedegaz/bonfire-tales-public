@@ -1,0 +1,45 @@
+{% extends 'home/base.html' %}{% load editorial_images static cosmetic_packages %}
+{% block title %}{{ character.nome }} · Personagem · Bonfire Tales RPG{% endblock %}
+{% block body_class %}bft-public-sheet{% endblock %}
+{% block main_class %}cw-main flex-1 w-full min-w-0{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/pages/ficha.css' %}?v=16"><link rel="stylesheet" href="{% static 'css/pages/perfil-fx.css' %}?v=4"><link rel="stylesheet" href="{% static 'css/pages/character-workflows.css' %}?v=1">
+{% if appearance.theme_css_href %}<link rel="stylesheet" href="{{ appearance.theme_css_href }}">{% endif %}
+{% if published %}{% with image=character.foto_url|safe_profile_image %}{% if image %}<meta property="og:image" content="{% if image|slice:':1' == '/' %}{{ site_origin }}{% endif %}{{ image }}">{% endif %}{% endwith %}{% endif %}
+{% endblock %}
+{% block content %}
+{% cosmetic_package 'tema' appearance.theme_key character_owner 'ficha' as theme_package %}
+{% cosmetic_package 'moldura' appearance.frame_key character_owner 'ficha' as frame_package %}
+{% cosmetic_package 'efeito' appearance.effect_key character_owner 'ficha' as effect_package %}
+{% if appearance.background_url|safe_profile_image %}<div class="ficha-bg-media" style="background-image:url('{{ appearance.background_url|safe_profile_image }}');" aria-hidden="true"></div>{% endif %}
+<article class="ficha cw-public-sheet {{ appearance.theme_class }} {{ appearance.effect_class }}" data-theme-category="{{ appearance.theme_category|default:'classico' }}" data-theme-motif="{{ appearance.theme_motif|default:'none' }}"{% if appearance.custom_style %} style="{{ appearance.custom_style }}"{% endif %} aria-labelledby="cw-public-name">
+  {% if preview %}<p class="cw-context-note" role="status">Prévia como visitante. {% if not published %}Esta ficha ainda não está publicada.{% endif %}</p>{% endif %}
+  <header class="ficha-header cw-public-hero{% if character.banner_url|safe_profile_image %} cosmetic-has-banner{% endif %}">
+    {% if character.banner_url|safe_profile_image %}<div class="ficha-banner-media" style="background-image:url('{{ character.banner_url|safe_profile_image }}');" aria-hidden="true"></div>{% endif %}
+    {% include 'home/partials/_cosmetic_preview.html' with layers=theme_package.banner slot='banner' %}
+    {% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.banner slot='banner' %}
+    {% include 'home/partials/_cosmetic_preview.html' with layers=theme_package.ornament slot='ornament' %}
+    {% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.ornament slot='ornament' %}
+    <div class="banner-character-avatar cw-public-avatar {{ appearance.frame_class }}{% if frame_package.avatar or effect_package.avatar %} is-packaged{% elif appearance.frame_key == 'none' or not appearance.frame_key %} rank-portrait{% endif %}">{% if character.foto_url|safe_profile_image %}<img src="{{ character.foto_url|safe_profile_image }}" alt="Retrato de {{ character.nome }}" loading="lazy">{% else %}<span aria-hidden="true">{{ character.nome|slice:':1' }}</span>{% endif %}{% include 'home/partials/_cosmetic_preview.html' with layers=frame_package.avatar slot='avatar' %}{% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.avatar slot='avatar' %}{% if appearance.frame_key == 'none' or not appearance.frame_key %}{% include 'home/partials/_rank_frame.html' with owner=character_owner %}{% endif %}</div>
+    <div class="cw-public-identity"><p class="cw-eyebrow">Bonfire Tales RPG · Ficha pública</p><h1 id="cw-public-name">{{ character.nome }}</h1><p class="cw-public-class">Nível {{ character.nivel }}{% if character.classe %} · {{ character.classe }}{% endif %}{% if character.subclasse %} ({{ character.subclasse }}){% endif %}</p><p class="cw-public-owner">Personagem de <a href="{% url 'public_profile' character.dono %}">@{{ character.dono }}</a></p></div>
+  </header>
+  {% if can_open_full_sheet %}
+  <nav class="cw-context-note" aria-label="Acesso ao personagem">
+    <a class="bf-legacy-link" href="{% url 'ficha_detail' character_pk %}">Abrir ficha completa &rarr;</a>
+  </nav>
+  {% endif %}
+  <div class="cw-public-panel cw-public-rank">{% include 'home/partials/rank_badge.html' %}{% if rank.is_lenda %} <span class="cw-muted">Lenda é um título conquistado pela jornada deste personagem.</span> <a class="bf-legacy-link" href="{% url 'personagem_lenda' character_pk %}{% if preview %}?preview=1{% endif %}">Conhecer o memorial</a>{% endif %}</div>
+  {% if mechanics.resumo %}<section aria-label="Resumo mecânico público" class="cw-public-summary"><dl><div><dt>Classe de Armadura</dt><dd>{{ mechanics.resumo.ca }}</dd></div><div><dt>PV máximo</dt><dd>{{ mechanics.resumo.pv_maximo|default_if_none:'—' }}</dd></div><div><dt>Deslocamento</dt><dd class="cw-public-speed">{{ mechanics.resumo.velocidade }}</dd></div><div><dt>Proficiência</dt><dd>{{ mechanics.resumo.bonus_proficiencia|stringformat:'+d' }}</dd></div></dl></section>{% endif %}
+  <div class="cw-public-layout">
+    <div class="cw-public-story">
+      {% if character.raca %}<section aria-label="Identidade" class="cw-public-panel"><p class="cw-eyebrow">Origem</p><h2>Identidade</h2><p>{{ character.raca }}{% if character.linhagem %} · {{ character.linhagem }}{% endif %}{% if character.essencia %} · {{ character.essencia }}{% endif %}</p></section>{% endif %}
+      <section aria-label="Descrição pública" class="cw-public-panel"><p class="cw-eyebrow">A história compartilhada</p><h2>Sobre o personagem</h2>{% if character.descricao %}<p class="cw-public-description">{{ character.descricao }}</p>{% else %}<p class="cw-muted">A apresentação pública deste personagem ainda não foi escrita.</p>{% endif %}</section>
+    </div>
+    {% if mechanics.atributos or mechanics.pericias %}<div class="cw-public-mechanics">
+      {% if mechanics.atributos %}<section aria-label="Atributos públicos" class="cw-public-panel"><h2>Atributos</h2><dl class="cw-public-attributes">{% for row in mechanics.atributos %}<div><dt>{{ row.nome }}</dt><dd><strong>{{ row.valor }}</strong><span>{{ row.mod|stringformat:'+d' }}</span></dd></div>{% endfor %}</dl></section>{% endif %}
+      {% if mechanics.pericias %}<section aria-label="Perícias públicas" class="cw-public-panel"><h2>Perícias</h2><dl class="cw-public-skills">{% for row in mechanics.pericias %}<div><dt>{{ row.nome }}{% if row.expertise %}<small>Especialista</small>{% elif row.proficiente %}<small>Proficiente</small>{% endif %}</dt><dd>{{ row.bonus|stringformat:'+d' }}</dd></div>{% endfor %}</dl></section>{% endif %}
+    </div>{% endif %}
+  </div>
+  <p class="cw-public-privacy">Apenas informações autorizadas pelo jogador. Inventário, carteira, recursos em uso e notas permanecem privados.</p>
+</article>
+{% endblock %}

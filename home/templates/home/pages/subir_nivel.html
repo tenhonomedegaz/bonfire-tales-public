@@ -1,0 +1,485 @@
+{% extends 'home/base.html' %}
+{% load static %}
+{% block body_class %}bft-levelup{% endblock %}
+{% block main_class %}cw-main flex-1 w-full min-w-0{% endblock %}
+
+{% block content %}
+<section class="sn-wrap animate-fade-in">
+
+  {# ============================ CABEÇALHO IMERSIVO ============================ #}
+  <header class="sn-hero">
+    <a href="{% url 'ficha_detail' p.id_personagem %}" class="sn-hero-back" aria-label="Voltar para a ficha">← Ficha</a>
+    <div class="sn-hero-core">
+      <p class="sn-hero-kicker">Progressão de {{ p.nome }}</p>
+      {% if pode_subir %}
+        <h1 class="sn-hero-title">Subir de Nível</h1>
+        <div class="sn-leveljump" aria-label="Nível {{ nivel_atual }} para {{ nivel_alvo }}">
+          <span class="sn-lvl-from">{{ nivel_atual }}</span>
+          <span class="sn-lvl-arrow" aria-hidden="true">➜</span>
+          <span class="sn-lvl-to">{{ nivel_alvo }}</span>
+        </div>
+      {% else %}
+        <h1 class="sn-hero-title">Concluir escolhas de nível</h1>
+        <div class="sn-leveljump"><span class="sn-lvl-to">Nível {{ nivel_atual }}</span></div>
+      {% endif %}
+      <div class="sn-hero-classline">
+        {% if multiclass_payload %}
+          <span class="sn-class-chip">{{ ganhos.classe }} 0 → 1</span>
+          <a href="{% url 'personagem_subir_nivel' p.id_personagem %}">Cancelar multiclasse</a>
+        {% elif classes_atuais|length > 1 %}
+          <label class="sn-classpick">
+            <span>Classe que avança:</span>
+            <select class="lvl-field" id="sn-classe-pick" aria-label="Classe que sobe de nível">
+              {% for c in classes_atuais %}
+                <option value="{{ c.id }}"{% if c.id == classe_id %} selected{% endif %}>{{ c.nome }} {{ c.nivel }}{% if pode_subir %} → {{ c.nivel|add:1 }}{% endif %}{% if c.principal %} ★{% endif %}</option>
+              {% endfor %}
+            </select>
+          </label>
+        {% else %}
+          <span class="sn-class-chip">{{ ganhos.classe }}{% if ganhos.subclasse %} <em>({{ ganhos.subclasse }})</em>{% endif %}</span>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+  <p class="cw-context-note">Confira os ganhos, faça as escolhas disponíveis e revise a prévia. O personagem só é atualizado quando você confirma o lote ao final.</p>
+
+  {% if not pode_subir and sem_pendencias %}
+    {# ---- Nada a fazer: sem folga de teto e sem pendências ---- #}
+    <div class="sn-nothing lvl-card">
+      {% if status.no_maximo %}
+        <p class="sn-nothing-title">Nível máximo atingido</p>
+        <p class="sn-nothing-sub">{{ p.nome }} atingiu o limite de níveis de classe. Marcos de aventuras continuam disponíveis conforme sua progressão.</p>
+      {% else %}
+        <p class="sn-nothing-title">Ainda não é hora de subir</p>
+        <p class="sn-nothing-sub">Faltam <strong class="text-[var(--flame)]">{{ status.faltam_aventuras }}</strong> aventura{{ status.faltam_aventuras|pluralize }} para liberar o nível {{ status.nivel_alvo }}. Jogue mais mesas para avançar.</p>
+      {% endif %}
+      <a href="{% url 'ficha_detail' p.id_personagem %}" class="cf-btn cf-btn-primary" style="margin-top:0.8rem;display:inline-block">Voltar à ficha</a>
+    </div>
+  {% else %}
+
+  <div class="cf-layout">
+    <div class="cf-main" id="sn-main">
+      {# stepper (preenchido pelo JS a partir das etapas presentes) #}
+      <nav class="cf-stepper" aria-label="Etapas do level-up"><ol id="sn-stepper"></ol></nav>
+
+      {# ======================= ETAPA: VISÃO GERAL (ganhos) ======================= #}
+      <section class="cf-step space-y-3" data-step="ganhos" data-step-name="Visão geral">
+        {% if pode_subir %}
+        <h2 class="sn-step-title">{{ ganhos.classe }}: o que o nível {{ nivel_classe_alvo }} concede</h2>
+        <p class="sn-step-sub">Estes ganhos entram automaticamente ao confirmar. Depois, faça as escolhas passo a passo.</p>
+
+        <div class="sn-grants">
+          {% if ganhos.pv_ganho %}
+            <div class="sn-grant sn-grant--pv">
+              <span class="sn-grant-ico" aria-hidden="true">❤️</span>
+              <div class="sn-grant-body">
+                <div class="sn-grant-name">Pontos de Vida</div>
+                <div class="sn-grant-val">+{{ ganhos.pv_ganho }} PV <span class="sn-grant-note">(máximo)</span></div>
+              </div>
+            </div>
+          {% endif %}
+          {% for r in recursos_delta %}
+            <div class="sn-grant sn-grant--res">
+              <span class="sn-grant-ico" aria-hidden="true">⚡</span>
+              <div class="sn-grant-body">
+                <div class="sn-grant-name">{{ r.nome }}</div>
+                <div class="sn-grant-val">{% if r.novo %}novo · {{ r.para }} uso{{ r.para|pluralize }}{% else %}{{ r.de }} → {{ r.para }}{% endif %}</div>
+              </div>
+            </div>
+          {% endfor %}
+          {% if ganhos.abre_subclasse %}
+            <div class="sn-grant sn-grant--sub">
+              <span class="sn-grant-ico" aria-hidden="true">✦</span>
+              <div class="sn-grant-body">
+                <div class="sn-grant-name">Subclasse desbloqueada</div>
+                <div class="sn-grant-val">Escolha na etapa a seguir</div>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+
+        {% if ganhos.features %}
+          <div class="sn-features">
+            <div class="sn-features-hdr">Novas características</div>
+            {% for f in ganhos.features %}
+              <details class="sn-feature">
+                <summary><span class="sn-feature-name">{{ f.nome }}</span><span class="sn-feature-src">{{ f.fonte }}</span></summary>
+                <div class="sn-feature-desc sn-choice-description" data-markdown-source>{{ f.descricao }}</div>
+              </details>
+            {% endfor %}
+          </div>
+        {% elif not ganhos.abre_subclasse and not recursos_delta %}
+          <p class="sn-step-sub">Nenhuma característica nova nas tabelas para este nível — os ganhos são numéricos (PV, proficiência, slots).</p>
+        {% endif %}
+
+        {% if pode_subir and classes_multiclasse and not multiclass_payload %}
+          <div class="sn-mc" data-lvl-card="multiclasse">
+            <div class="sn-mc-hdr">Prefere multiclassar?</div>
+            <p class="sn-step-sub">Em vez de avançar em {{ ganhos.classe }}, você pode gastar este nível numa classe nova e concluir suas escolhas antes de confirmar.</p>
+            <div class="sn-mc-row">
+              <select class="lvl-field lvl-field--grow" data-lvl-field="classe" aria-label="Classe de multiclasse">
+                {% for c in classes_multiclasse %}<option value="{{ c.id }}" data-hunter="{{ c.hunter|yesno:'1,0' }}">{{ c.nome }}{% if c.req %} (req: {{ c.req }}){% endif %}</option>{% endfor %}
+              </select>
+              <label data-hunter-choice hidden>Atributo do Caçador
+                <select class="lvl-field" data-lvl-field="hunter_ability" aria-label="Atributo do Caçador">
+                  <option value="">— Atributo —</option>
+                  <option value="int">Inteligência</option>
+                  <option value="wis">Sabedoria</option>
+                </select>
+              </label>
+              <button type="button" class="lvl-add" data-lvl-queue="adicionar_classe" data-label="Multiclasse">+ Multiclassar</button>
+            </div>
+          </div>
+        {% endif %}
+        {% else %}
+        <h2 class="sn-step-title">Conclua as escolhas do nível {{ nivel_atual }}</h2>
+        <p class="sn-step-sub">Estas escolhas já pertencem ao personagem. Confirmá-las não concede nível, não consome aventuras e não altera o progresso para o próximo nível.</p>
+        {% endif %}
+      </section>
+
+      {# ======================= ETAPA: SUBCLASSE ======================= #}
+      {% if pend.subclasse %}
+      <section class="cf-step space-y-3" data-step="subclasse" data-step-name="Subclasse" data-step-required="1" hidden>
+        <h2 class="sn-step-title">Escolha sua subclasse</h2>
+        <p class="sn-step-sub">A subclasse define o caminho especializado da sua classe a partir do nível {{ pend.subclasse_nivel }}.</p>
+        <div class="lvl-card" data-lvl-card="subclasse">
+          <div class="lvl-card__head">
+            <span class="lvl-card__title">Subclasse <span class="sub">nível {{ pend.subclasse_nivel }}</span></span>
+            <span class="lvl-badge" data-lvl-badge>falta 1</span>
+          </div>
+          <div class="lvl-queued" data-lvl-chips hidden></div>
+          <div class="lvl-card__row">
+            <select class="lvl-field lvl-field--grow" data-lvl-field="subclasse"
+                    data-lvl-auto-queue="subclasse" aria-label="Subclasse">
+              <option value="">— Selecione —</option>
+              {% for s in pend.subclasses %}<option value="{{ s.id }}" data-desc="{{ s.descricao }}">{{ s.nome }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+        </div>
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: ASI / TALENTO ======================= #}
+      {% if pend.asi_pendentes > 0 %}
+      <section class="cf-step space-y-3" data-step="asi" data-step-name="Atributo/Talento" data-step-required="1" hidden>
+        <h2 class="sn-step-title">{{ asi_nome }}</h2>
+        <p class="sn-step-sub">Aumente atributos (+2 distribuível) ou escolha um talento que dá +1 num atributo.{% if pend.asi_pendentes > 1 %} Há {{ pend.asi_pendentes }} aprimoramentos pendentes — um cartão para cada.{% endif %}</p>
+        {% comment %}Leva 4 (item 7): NÃO existe mais botão "Escolher" — mexer em qualquer
+        controle do cartão já enfileira aquele aprimoramento (e ajustar de novo substitui a
+        escolha, sem duplicar). Por isso o passo rende UM cartão por slot pendente, cada um
+        identificado por `data-slot`: é o cartão, não o clique, que delimita a escolha.{% endcomment %}
+        {% for slot in asi_slots %}
+        <div class="lvl-card" data-lvl-card="asi" data-need="1" data-slot="{{ slot }}">
+          <div class="lvl-card__head">
+            <span class="lvl-card__title">Escolha{% if pend.asi_pendentes > 1 %} <span class="sub">{{ forloop.counter }} de {{ pend.asi_pendentes }}</span>{% endif %}</span>
+            <span class="lvl-badge" data-lvl-badge>falta 1</span>
+          </div>
+          <div class="lvl-queued" data-lvl-chips hidden></div>
+          <label class="lvl-radio"><input type="radio" name="lvl-asi-modo-{{ slot }}" value="asi" checked> Aumentar atributos (+2 distribuível)</label>
+          <div data-lvl-asi-attrs>
+            <p class="sn-asi-budget" data-asi-budget role="status">2 pontos disponíveis</p>
+            <div class="sn-asi-grid">
+              {% for a in atributos %}
+              <div class="sn-asi-row" data-asi-attribute="{{ a }}">
+                <span><strong>{{ a }}</strong> <span class="sn-asi-score">Prévia: <output data-asi-score="{{ a }}">—</output></span></span>
+                <div class="sn-asi-controls">
+                  <button type="button" data-asi-minus aria-label="Remover ponto de {{ a }}" title="Remover ponto de {{ a }}" disabled>-</button>
+                  <output data-asi-delta aria-label="Pontos em {{ a }}">+0</output>
+                  <button type="button" data-asi-plus aria-label="Adicionar ponto em {{ a }}" title="Adicionar ponto em {{ a }}">+</button>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+            <input type="hidden" data-lvl-field="asi_attr_1">
+            <input type="hidden" data-lvl-field="asi_attr_2">
+          </div>
+          <label class="lvl-radio"><input type="radio" name="lvl-asi-modo-{{ slot }}" value="talento"> Trocar por um Talento (+1 atributo)</label>
+          <div class="lvl-card__row" data-lvl-asi-tal hidden style="margin:0.4rem 0 0.5rem 1.4rem">
+            <select class="lvl-field lvl-field--grow" data-lvl-field="talento" data-lvl-describe aria-label="Talento"><option value="">— Talento —</option>{% for t in talentos_normais %}<option value="{{ t.id }}" data-attrs="{{ t.attrs_csv }}" data-desc="{{ t.descricao }}" data-elegivel="{% if t.elegivel %}1{% else %}0{% endif %}"{% if not t.elegivel %} disabled title="{{ t.estado }}{% if t.pre %}: {{ t.pre }}{% endif %}"{% endif %}>{{ t.nome }}{% if t.pre %} ({{ t.pre }}){% endif %}{% if t.estado %} — {{ t.estado }}{% endif %}</option>{% endfor %}</select>
+            <select class="lvl-field" data-lvl-field="talento_attr" aria-label="Atributo do talento">{% for a in atributos %}<option value="{{ a }}">+1 {{ a }}</option>{% endfor %}</select>
+          </div>
+          <div data-lvl-talento-picks hidden style="margin:0.4rem 0 0.5rem 1.4rem"></div>
+          <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: TALENTO RACIAL ======================= #}
+      {% if talentos_raciais_pend %}
+      <section class="cf-step space-y-3" data-step="talento_racial" data-step-name="Talento racial" data-step-required="1" hidden>
+        <h2 class="sn-step-title">Talento Racial</h2>
+        <p class="sn-step-sub">Marcos raciais oferecem talentos exclusivos da sua linhagem/essência.</p>
+        {% for bloco in talentos_raciais_pend %}
+          <div class="lvl-card" data-lvl-card="talento_racial" data-nivel="{{ bloco.nivel }}">
+            <div class="lvl-card__head">
+              <span class="lvl-card__title">Talento Racial <span class="sub">nível {{ bloco.nivel }}</span></span>
+              <span class="lvl-badge" data-lvl-badge>falta 1</span>
+            </div>
+            <div class="lvl-queued" data-lvl-chips hidden></div>
+            <div class="lvl-card__row">
+              <select class="lvl-field lvl-field--grow" data-lvl-field="talento"
+                      data-lvl-auto-queue="talento_racial" aria-label="Talento racial nível {{ bloco.nivel }}">
+                <option value="">— Selecione —</option>
+                {% for o in bloco.opcoes %}<option value="{{ o.nome }}" data-desc="{{ o.descricao }}">{{ o.nome }}{% if o.pre %} ({{ o.pre }}){% endif %}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+          </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: OPÇÕES DE CLASSE ======================= #}
+      {% if marcos_pendentes %}
+      <section class="cf-step space-y-3" data-step="marcos" data-step-name="Marcos" data-step-required="1" hidden>
+        {% for marco in marcos_pendentes %}
+        <h2 class="sn-step-title">{{ marco.nome }}</h2>
+        <div class="lvl-card" data-lvl-card="marco" data-marco="{{ marco.slug }}">
+          <div class="lvl-card__head"><span class="lvl-card__title">{{ marco.nome }}</span><span class="lvl-badge" data-lvl-badge>falta 1</span></div>
+          <div class="lvl-queued" data-lvl-chips hidden></div>
+          <div class="lvl-card__row">
+            <select class="lvl-field lvl-field--grow" data-lvl-field="talento" aria-label="Talento de {{ marco.nome }}">
+              <option value="">— Selecione —</option>
+              {% for t in marco.talentos %}<option value="{{ t.id }}" data-attrs="{{ t.attrs_csv }}" data-desc="{{ t.descricao }}">{{ t.nome }} ({{ t.aumento }})</option>{% endfor %}
+            </select>
+            <select class="lvl-field" data-lvl-field="talento_attr" aria-label="Atributo do talento de {{ marco.nome }}">{% for a in atributos %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select>
+          </div>
+          <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+          <div data-lvl-talento-picks hidden></div>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+      {% if opcao_grupos %}
+      <section class="cf-step space-y-3" data-step="opcoes" data-step-name="Opções de classe" hidden>
+        <h2 class="sn-step-title">Escolhas de Classe</h2>
+        <p class="sn-step-sub">Metamagias, manobras, estilos, segredos, perícias — o que a sua classe abre neste nível.</p>
+        {% for g in opcao_grupos %}
+          <div class="lvl-card{% if not g.pendentes %} is-done{% endif %}" data-lvl-card="opcao"
+               data-classe="{{ g.classe_id }}" data-slug="{{ g.slug }}" data-need="{{ g.pendentes }}">
+            <div class="lvl-card__head">
+              <span class="lvl-card__title">{{ g.tipo }} <span class="sub">{{ g.classe }} · {{ g.usados }}/{{ g.limite }}</span></span>
+              {% if g.pendentes %}<span class="lvl-badge" data-lvl-badge>falta {{ g.pendentes }}</span>{% else %}<span class="lvl-badge is-ok" data-lvl-badge>completo</span>{% endif %}
+            </div>
+            {% if g.escolhidas %}
+              <div class="lvl-queued">
+                {% for e in g.escolhidas %}<span class="lvl-chip is-saved">{{ e.nome }}</span>{% endfor %}
+              </div>
+            {% endif %}
+            <div class="lvl-queued" data-lvl-chips hidden></div>
+            {% if g.pendentes and g.disponiveis %}
+              <div class="lvl-card__row">
+                <select class="lvl-field lvl-field--grow" data-lvl-field="val"
+                        data-lvl-auto-queue="opcao" aria-label="Escolher {{ g.tipo|lower }}">
+                  <option value="">Escolher {{ g.tipo|lower }}…</option>
+                  {% for o in g.disponiveis %}<option value="{{ o.val }}" data-desc="{{ o.descricao }}"{% if o.ja_proficiente %} disabled{% endif %}{% if o.pre %} title="Pré-requisito: {{ o.pre }}"{% endif %}>{{ o.nome }}{% if o.ja_proficiente %} — já proficiente{% endif %}</option>{% endfor %}
+                </select>
+              </div>
+              {% for o in g.disponiveis %}{% if o.ja_proficiente %}<p class="lvl-card__hint">{{ o.nome }} — já proficiente</p>{% endif %}{% endfor %}
+              <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+            {% elif g.pendentes %}
+              <p class="lvl-card__hint">Sem opções disponíveis no catálogo para esta classe/nível.</p>
+            {% endif %}
+          </div>
+          {% if g.troca_ao_aprender %}
+          <div class="lvl-card" data-lvl-card="trocar_opcao" data-classe="{{ g.classe_id }}" data-swap-key="{{ forloop.counter }}">
+            <div class="lvl-card__head"><span class="lvl-card__title">Substituir {{ g.tipo }} <span class="sub">opcional ao aprender uma nova escolha</span></span></div>
+            <div class="lvl-card__row">
+              <select class="lvl-field lvl-field--grow" data-lvl-field="escolha" aria-label="Escolha conhecida a substituir">
+                <option value="">Escolha que sai…</option>
+                {% for e in g.escolhidas %}<option value="{{ e.id }}">{{ e.nome }}</option>{% endfor %}
+              </select>
+              <select class="lvl-field lvl-field--grow" data-lvl-field="val" aria-label="Nova escolha que entra">
+                <option value="">Escolha que entra…</option>
+                {% for o in g.disponiveis %}<option value="{{ o.val }}" data-desc="{{ o.descricao }}"{% if o.ja_proficiente %} disabled{% endif %}>{{ o.nome }}</option>{% endfor %}
+              </select>
+              <button type="button" class="lvl-add" data-lvl-queue="trocar_opcao">Trocar</button>
+            </div>
+            <div class="lvl-queued" data-lvl-chips hidden></div>
+            <p class="lvl-card__hint">Complete a nova escolha acima para efetivar a troca. Um preparo que use a escolha substituída será retirado.</p>
+            <div class="sn-choice-description" data-lvl-desc aria-live="polite" hidden></div>
+          </div>
+          {% endif %}
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: NOVAS MAGIAS ======================= #}
+      {% if pend_magias and pend_magias.cantrips_pend or pend_magias.known_pend %}
+      {% comment %}
+        PROSPECTIVA: para third-casters (Cavaleiro/Trapaceiro Arcano) cuja subclasse é
+        escolhida NESTE mesmo passo, o passo já é renderizado (com o pool da lista da
+        subclasse), mas fica FORA do fluxo até a prévia ao vivo confirmar truques/conhecidas
+        > 0 — só destrava quando a subclasse conjuradora entra no lote. data-subclasses guarda
+        os slugs que o destravam (informativo).
+      {% endcomment %}
+      <section class="cf-step space-y-3" data-step="magias" data-step-name="Magias" hidden
+               {% if pend_magias.prospectiva %}data-prospectiva="1" data-subclasses="{{ pend_magias.subclasses_prospectivas|join:',' }}"{% endif %}>
+        <h2 class="sn-step-title">Novas Magias</h2>
+        <p class="sn-step-sub">Aprenda os truques e magias que este nível concede.</p>
+        <div class="lvl-card" data-lvl-card="aprender_magias"
+             data-cantrips="{{ pend_magias.cantrips_pend }}" data-known="{{ pend_magias.known_pend }}">
+          <div class="lvl-card__head">
+            <span class="lvl-card__title">Aprender</span>
+            <span class="lvl-badge" data-lvl-badge>—</span>
+          </div>
+          {% if pend_magias.cantrips_pend %}
+            <div style="margin-bottom:0.6rem">
+              <div class="lvl-subhdr">Truques (escolha {{ pend_magias.cantrips_pend }})</div>
+              <div class="lvl-checkgrid" data-lvl-group="truques" data-spell-picker="Buscar truque" data-spell-row="label">
+                {% for m in pend_magias.lista_truques %}<label class="lvl-check" data-spell-name="{{ m.nome }}{% if m.nome_ingles %} {{ m.nome_ingles }}{% endif %}" data-spell-level="{{ m.nivel }}"><input type="checkbox" value="{{ m.slug }}"> {{ m.nome }}{% if m.nome_ingles %} <span class="text-xs text-[var(--muted)]">({{ m.nome_ingles }})</span>{% endif %}</label>{% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          {% if pend_magias.known_pend %}
+            <div>
+              <div class="lvl-subhdr">{{ pend_magias.spell_pick_label }} (escolha {{ pend_magias.known_pend }} · até {{ pend_magias.max_nivel }}º nível)</div>
+              <div class="lvl-checkgrid" data-lvl-group="magias" data-spell-picker="Buscar magia" data-spell-row="label">
+                {% for m in pend_magias.lista_magias %}<label class="lvl-check" data-spell-name="{{ m.nome }}{% if m.nome_ingles %} {{ m.nome_ingles }}{% endif %}" data-spell-level="{{ m.nivel }}"><input type="checkbox" value="{{ m.slug }}"> <span>{{ m.nome }}{% if m.nome_ingles %} <span class="text-xs text-[var(--muted)]">({{ m.nome_ingles }})</span>{% endif %} <span class="text-xs text-[var(--muted)]">({{ m.nivel }}º)</span></span></label>{% endfor %}
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+
+      {# Magias abertas por qualquer talento, raça, essência, classe ou item. #}
+      {% if magias_concedidas_pend %}
+      <section class="cf-step space-y-3" data-step="magias_concedidas" data-step-name="Magias concedidas" hidden>
+        <h2 class="sn-step-title">Magias concedidas</h2>
+        <p class="sn-step-sub">Complete as escolhas de magia abertas pelas características da build.</p>
+        {% for bloco in magias_concedidas_pend %}
+        <div class="lvl-card" data-lvl-card="magias_concedidas"
+             data-fonte="{{ bloco.fonte }}" data-slot="{{ bloco.slot }}" data-need="{{ bloco.qtd }}">
+          <div class="lvl-card__head">
+            <span class="lvl-card__title">{{ bloco.fonte }} <span class="sub">{{ bloco.rotulo }}</span></span>
+            <span class="lvl-badge" data-lvl-badge>falta {{ bloco.qtd }}</span>
+          </div>
+          <div class="lvl-checkgrid" data-lvl-group="concedidas" data-spell-picker="Buscar magia concedida" data-spell-row="label">
+            {% for magia in bloco.opcoes %}
+            <label class="lvl-check" data-spell-name="{{ magia.nome }}{% if magia.nome_ingles %} {{ magia.nome_ingles }}{% endif %}" data-spell-level="{{ magia.nivel }}"><input type="checkbox" value="{{ magia.slug }}"> <span>{{ magia.nome }}{% if magia.nome_ingles %} <span class="text-xs text-[var(--muted)]">({{ magia.nome_ingles }})</span>{% endif %}</span></label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: TROCAR MAGIA (opcional) ======================= #}
+      {% comment %}
+        Só o conjurador CONHECIDO (swap_level_up) com magia na estante (conhecidas) vê a etapa.
+        Conjurador PREPARADO não tem swap_level_up → nada aqui. Quando a quota do nível
+        já foi usada, mostra o aviso no lugar do seletor. É opcional/pulável — o `trocar_magia`
+        entra no LOTE e o orquestrador o aplica (truque↔truque, conhecida↔conhecida, teto).
+      {% endcomment %}
+      {% if pend_magias.swap_level_up and pend_magias.conhecidas %}
+      <section class="cf-step space-y-3" data-step="troca_magia" data-step-name="Trocar magia" hidden>
+        <h2 class="sn-step-title">Trocar magias conhecidas</h2>
+        <p class="sn-step-sub">Ao subir de nível, você pode substituir até {{ pend_magias.swap_restantes }} magia{% if pend_magias.swap_restantes != 1 %}s{% endif %}, conforme a característica de conjuração da classe. Esta etapa é opcional.</p>
+        {% if pend_magias.swap_disponivel %}
+        <div class="lvl-card" data-lvl-card="trocar_magia" data-swap-restantes="{{ pend_magias.swap_restantes }}">
+          <div class="lvl-card__head">
+            <span class="lvl-card__title">Substituir <span class="sub">1 sai · 1 entra por troca · até {{ pend_magias.max_nivel }}º nível</span></span>
+          </div>
+          <div class="lvl-queued" data-lvl-chips hidden></div>
+          <div class="lvl-card__row">
+            <select class="lvl-field lvl-field--grow" data-lvl-field="remover" data-spell-picker="Buscar magia a desaprender" aria-label="Magia a desaprender">
+              <option value="">— Desaprender —</option>
+              {% for m in pend_magias.conhecidas %}<option value="{{ m.slug }}" data-truque="{% if m.nivel == 0 %}1{% else %}0{% endif %}" data-spell-name="{{ m.nome }}{% if m.nome_ingles %} {{ m.nome_ingles }}{% endif %}" data-spell-level="{{ m.nivel }}">{{ m.nome }}{% if m.nome_ingles %} ({{ m.nome_ingles }}){% endif %} ({% if m.nivel == 0 %}truque{% else %}{{ m.nivel }}º{% endif %})</option>{% endfor %}
+            </select>
+            <span aria-hidden="true" style="align-self:center">➜</span>
+            <select class="lvl-field lvl-field--grow" data-lvl-field="adicionar" data-spell-picker="Buscar magia a aprender" aria-label="Magia a aprender">
+              <option value="">— Aprender —</option>
+              {% for m in pend_magias.lista_truques %}<option value="{{ m.slug }}" data-truque="1" data-spell-name="{{ m.nome }}{% if m.nome_ingles %} {{ m.nome_ingles }}{% endif %}" data-spell-level="{{ m.nivel }}">{{ m.nome }}{% if m.nome_ingles %} ({{ m.nome_ingles }}){% endif %} (truque)</option>{% endfor %}
+              {% for m in pend_magias.lista_magias %}<option value="{{ m.slug }}" data-truque="0" data-spell-name="{{ m.nome }}{% if m.nome_ingles %} {{ m.nome_ingles }}{% endif %}" data-spell-level="{{ m.nivel }}">{{ m.nome }}{% if m.nome_ingles %} ({{ m.nome_ingles }}){% endif %} ({{ m.nivel }}º)</option>{% endfor %}
+            </select>
+            <button type="button" class="lvl-add" data-lvl-queue="trocar_magia">Trocar</button>
+          </div>
+          <div class="lvl-card__row" style="margin-top:0.5rem">
+            <button type="button" class="lvl-btn-ghost" data-sn-skip>Pular esta etapa</button>
+          </div>
+        </div>
+        {% else %}
+        <div class="lvl-card is-optional" data-sn-swap-usada>
+          <p class="lvl-card__hint">Você já usou todas as trocas de magia permitidas neste nível.</p>
+        </div>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      {# ======================= ETAPA: REVISAR & CONFIRMAR ======================= #}
+      <section class="cf-step space-y-3" data-step="revisar" data-step-name="Confirmar" hidden>
+        <h2 class="sn-step-title">Revise e confirme</h2>
+        <p class="sn-step-sub">Nada foi gravado ainda. Confira o lote e a prévia da ficha; ao confirmar, tudo é aplicado de uma vez.</p>
+        <div class="lvl-card">
+          <div class="sn-review-hdr">Escolhas no lote</div>
+          <div class="lvl-queued" id="sn-review-list"><span class="cf-prev-empty">Nenhuma escolha adicional — só o avanço de nível.</span></div>
+          <div class="sn-review-pend" id="sn-review-pend" hidden>
+            <div class="sn-review-hdr" style="margin-top:0.7rem">Ainda pendente após confirmar</div>
+            <div class="lvl-prev-pend" id="sn-review-pend-list"></div>
+            <p class="sn-step-sub" style="margin-top:0.3rem">Sem problema — você pode voltar aqui depois para concluir.</p>
+          </div>
+        </div>
+      </section>
+
+      {# feedback + navegação #}
+      <div class="lvl-feedback" id="sn-feedback" hidden></div>
+      <div class="cf-stepnav">
+        <button type="button" class="cf-btn" data-sn-prev disabled>← Voltar</button>
+        <span class="cf-hint" data-sn-hint></span>
+        <a href="{% url 'ficha_detail' p.id_personagem %}" class="lvl-btn-ghost" data-sn-cancel>Cancelar</a>
+        <button type="button" class="cf-btn cf-btn-primary" data-sn-next>Avançar →</button>
+        <button type="button" class="cf-btn cf-btn-primary" data-sn-confirm hidden>{% if pode_subir %}✓ Confirmar level-up{% else %}✓ Confirmar escolhas{% endif %}</button>
+      </div>
+    </div>{# /.cf-main #}
+
+    {# ============================ PRÉVIA AO VIVO ============================ #}
+    <aside class="cf-preview" id="sn-preview" aria-live="polite">
+      <div class="cf-preview-head">
+        <span class="cf-preview-title">Prévia da ficha</span>
+        <span class="cf-preview-status" id="sn-prev-status">nível {{ nivel_alvo }}</span>
+      </div>
+      <div class="cf-preview-body">
+        <div class="cf-preview-name">{{ p.nome }} <span class="cf-preview-sub">{% for c in classes_alvo %}{{ c.id_classe.nome }} Nv {{ c.nivel }}{% if not forloop.last %} · {% endif %}{% endfor %}</span></div>
+        <div class="cf-vitals">
+          <div class="cf-vital accent"><span class="k">PV</span><span class="v" data-prev-pv>{{ preview_resumo.pv }}</span></div>
+          <div class="cf-vital accent"><span class="k">CA</span><span class="v" data-prev-ca>{{ preview_resumo.ca }}</span></div>
+          <div class="cf-vital"><span class="k">Prof.</span><span class="v" data-prev-pb>+{{ preview_resumo.pb }}</span></div>
+        </div>
+        <div class="cf-attrs" data-prev-attrs></div>
+        <div data-prev-extra></div>
+        <div class="cf-prev-sec" data-prev-pend-sec hidden>
+          <div class="h">Pendências restantes</div>
+          <div data-prev-pend class="lvl-prev-pend"></div>
+        </div>
+      </div>
+    </aside>
+  </div>{# /.cf-layout #}
+  {% endif %}
+</section>
+
+{{ talentos_picks_json|json_script:"sn-talento-picks" }}
+{{ multiclass_payload|json_script:"sn-multiclass" }}
+
+<script>
+  window.SN = {
+    aplicarUrl: "{% url 'personagem_levelup_aplicar' p.id_personagem %}",
+    previewUrl: "{% url 'personagem_levelup_preview' p.id_personagem %}",
+    fichaUrl: "{% url 'ficha_detail' p.id_personagem %}",
+    pageUrl: "{% url 'personagem_subir_nivel' p.id_personagem %}",
+    csrf: "{{ csrf_token }}",
+    podeSubir: {% if pode_subir %}true{% else %}false{% endif %},
+    classeId: {{ classe_id|default:'null' }}
+  };
+</script>
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/pages/criador.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/pages/levelup.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/pages/subir_nivel.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'css/pages/character-workflows.css' %}?v=1">
+<script src="{% static 'js/subir_nivel.js' %}?v=10" defer></script>
+{% endblock %}

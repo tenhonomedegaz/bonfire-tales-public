@@ -1,0 +1,72 @@
+{% comment %}BANNER da ficha (extraido de ficha_detail.html) — FONTE UNICA deste markup.
+Quem consome: a aba Ficha (ficha_detail) e a PREVIA do Pathbuilder
+(_pathbuilder_folha.html), que renderiza a MESMA folha em modo leitura. Nada de markup
+paralelo: melhoria aqui aparece nos dois lugares.
+Contexto esperado: p, ficha, appearance, raca_linha, pode_editar, is_staff, levelup_status.
+`folha_readonly` (Pathbuilder) esconde o que so existe na ficha salva: botoes de acao,
+progressao de aventuras e atalhos para outras abas.{% endcomment %}
+{% load cosmetic_packages editorial_images %}
+{% cosmetic_package 'tema' appearance.theme_key p.dono 'ficha' as theme_package %}
+{% cosmetic_package 'moldura' appearance.frame_key p.dono 'ficha' as frame_package %}
+{% cosmetic_package 'efeito' appearance.effect_key p.dono 'ficha' as effect_package %}
+{% character_rank p as banner_rank %}
+  <header class="ficha-header ficha-banner{% if p.banner_url|safe_profile_image %} cosmetic-has-banner{% endif %}">
+    {# --- pergaminho à esquerda: nome + classes --- #}
+    <div class="banner-scroll">
+      {% if p.banner_url|safe_profile_image %}<div class="ficha-banner-media" style="background-image:url('{{ p.banner_url|safe_profile_image }}');"></div>{% endif %}
+      {% include 'home/partials/_cosmetic_preview.html' with layers=theme_package.banner slot='banner' %}
+      {% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.banner slot='banner' %}
+      {% include 'home/partials/_cosmetic_preview.html' with layers=theme_package.ornament slot='ornament' %}
+      {% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.ornament slot='ornament' %}
+      <div class="banner-character-avatar {{ appearance.frame_class }}{% if frame_package.avatar or effect_package.avatar %} is-packaged{% elif appearance.frame_key == 'none' or not appearance.frame_key %} rank-portrait{% endif %}">
+        {% if p.foto_url|safe_profile_image %}<img src="{{ p.foto_url|safe_profile_image }}" alt="Retrato de {{ p.nome }}" loading="lazy">{% else %}<span>{{ p.nome|first|upper }}</span>{% endif %}
+        {% include 'home/partials/_cosmetic_preview.html' with layers=frame_package.avatar slot='avatar' %}
+        {% include 'home/partials/_cosmetic_preview.html' with layers=effect_package.avatar slot='avatar' %}
+        {% if appearance.frame_key == 'none' or not appearance.frame_key %}{% include 'home/partials/_rank_frame.html' with rank=banner_rank owner=p.dono %}{% endif %}
+      </div>
+      <div class="ficha-title-line">
+        <h1 class="ficha-name">{{ p.nome }}</h1>
+        <span class="banner-level-inline" title="Nível total">Nível {{ ficha.nivel_total|default:ficha.progressao.nivel_aventuras }}</span>
+      </div>
+      <div class="banner-classes">
+        {% for c in ficha.classes %}<span class="banner-class">{{ c.classe }}{% if c.subclasse %} <em>({{ c.subclasse }})</em>{% endif %} {{ c.nivel }}</span>{% if not forloop.last %}<span class="banner-sep">/</span>{% endif %}{% empty %}<span class="banner-class">—</span>{% endfor %}
+      </div>
+      {% if not folha_readonly %}
+      <div class="banner-actions">
+        <a href="{% url 'personagens' %}" class="banner-btn">← Personagens</a>
+        {% if pode_editar %}
+          {% comment %}Onda C: editar_ficha virou PAINEL DA STAFF (aventuras + concessão de
+          item) — o jogador não tem mais o que fazer lá, então o atalho só aparece para a
+          staff. O Mercado entra no lugar: é onde ele compra e vende.{% endcomment %}
+          {% if is_staff %}<a href="{% url 'editar_ficha' p.id_personagem %}" class="banner-btn">Painel da staff</a>{% endif %}
+          <a href="{% url 'mercado_itens_mundanos' %}" class="banner-btn">Mercado</a>
+          {% if configuracao_inicial_pendente %}
+            <a href="{% url 'criacao_ficha' %}?recriar={{ p.id_personagem }}" class="banner-btn primary">Configurar ficha importada</a>
+          {% elif levelup_status.mostrar_botao %}
+            <a href="{% url 'personagem_subir_nivel' p.id_personagem %}" class="banner-btn primary banner-btn-levelup" data-levelup-btn>
+              ⬆ {% if levelup_status.pode_subir %}Subir de Nível{% else %}Concluir escolhas de nível{% endif %}
+            </a>
+          {% endif %}
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {# --- bloco de identidade à direita: campos rotulados + selo de nível --- #}
+    <div class="banner-identity">
+      <div class="banner-fields">
+        {% if p.dono_id %}<div class="banner-field"><span class="lbl">Jogador</span><span class="val">{{ p.dono.username }}</span></div>{% endif %}
+        <div class="banner-field wide"><span class="lbl">Raça</span><span class="val">{{ raca_linha|default:"—" }}{% if p.id_antecedente_id %} <span class="val-muted">· {{ p.id_antecedente.nome }}</span>{% endif %}</span></div>
+        {% if not folha_readonly %}
+        <div class="banner-field banner-rank-field">
+          {% include 'home/partials/rank_badge.html' with rank=banner_rank %}
+        </div>
+        <div class="banner-field banner-progress-field">
+          <span><span class="lbl">Aventuras</span><span class="val">{{ ficha.progressao.aventuras|default:"0" }}</span></span>
+          <span class="banner-nextlvl"><span class="lbl">Próximo nível em</span><span class="val">{{ ficha.progressao.proximo_nivel_aventuras|default:"—" }}{% if ficha.progressao.proximo_nivel_aventuras %} <span class="val-muted">av.</span>{% endif %}</span></span>
+        </div>
+        <div class="banner-field"><span class="lbl">Ouro de progressão</span><span class="val">{{ ficha.progressao.ouro_esperado_po|default:"0" }} <span class="val-muted">PO</span></span></div>
+        {% endif %}
+      </div>
+    </div>
+  </header>
