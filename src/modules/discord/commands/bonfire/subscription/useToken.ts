@@ -4,11 +4,60 @@ import { EmbedBuilder } from 'discord.js';
 import { SlashCommandBuilder } from '@discordjs/builders';
 
 import { IDiscordCommand } from '@/modules/discord/types';
-import { Colors } from '@/config/discord';
 import { bonfireTokens, bonfireChannels, thumbnails } from '@/config/bonfire';
-import { UseMemberTokenUseCase } from '@/modules/members/useCases/UseMemberTokenUseCase';
+import {
+  UseMemberTokenResult,
+  UseMemberTokenUseCase,
+} from '@/modules/members/useCases/UseMemberTokenUseCase';
 import { nowInBrazil } from '@/shared/util/dateTime';
 
+function tokenDisplayName(tokenType: UseMemberTokenResult['tokenType']): string {
+  if (tokenType === 'boost') return 'Boost';
+  if (tokenType === 'missão') return 'Aventura (Missão Especial)';
+  return 'Superboost';
+}
+
+export function buildUseTokenEmbed(
+  result: UseMemberTokenResult,
+  discordUserId: string,
+): EmbedBuilder {
+  const { member, source, tokenType, hasActiveColab, monthlyEligibility } = result;
+  const originText =
+    source === 'monthly'
+      ? '**Benefício gratuito mensal do Colab** (nenhum token da reserva foi descontado)'
+      : '**Token da reserva** (1 unidade descontada da reserva)';
+
+  const embedMessageData = [
+    `<@${discordUserId}> utilizou **${tokenDisplayName(tokenType)}**`,
+    `**Origem do consumo:** ${originText}`,
+    '',
+    '**Tokens em reserva:**',
+    `💥 **Boost**: ${member.tokenXpBoost}`,
+    `⚔️ **Aventura**: ${member.tokenMission}`,
+    `🚀 **Superboost**: ${member.tokenSuperboost}`,
+  ];
+
+  if (hasActiveColab && (monthlyEligibility.boost || monthlyEligibility.mission)) {
+    embedMessageData.push('', '**Usos gratuitos mensais restantes neste ciclo:**');
+    if (monthlyEligibility.boost) {
+      embedMessageData.push(
+        `💥 **Boost mensal**: ${member.monthlyBoostUsed ? 'Já utilizado neste ciclo' : 'Disponível (1 uso)'}`,
+      );
+    }
+    if (monthlyEligibility.mission) {
+      embedMessageData.push(
+        `⚔️ **Aventura mensal**: ${member.monthlyMissionUsed ? 'Já utilizado neste ciclo' : 'Disponível (1 uso)'}`,
+      );
+    }
+  }
+
+  return new EmbedBuilder()
+    .setThumbnail(thumbnails.tokenStar)
+    .setColor('Random')
+    .setTitle('⚔️💥🚀 **TOKEN UTILIZADO**')
+    .setDescription(embedMessageData.join('\n'))
+    .setTimestamp();
+}
 
 const commandData = new SlashCommandBuilder()
   .setName('token-usar')
@@ -51,43 +100,27 @@ const command: IDiscordCommand = {
 
       try {
         const useMemberTokenUseCase = container.resolve(UseMemberTokenUseCase);
-        const updatedMember = await useMemberTokenUseCase.execute({
+        const result = await useMemberTokenUseCase.execute({
           discordUserId: user.id,
           tokenType,
         });
 
-        if (!updatedMember) {
-          throw new Error('Não foi possível atualizar os tokens');
-        }
-
-        // log audit
         const formatedUseDate = format(nowInBrazil(), 'dd/MM/yyyy HH:mm:ss', {
           locale: ptBR,
         });
+        const sourceLabel =
+          result.source === 'monthly' ? 'benefício gratuito mensal' : 'token da reserva';
+
         await logChannel.send(
-          `<@${user.id}> utilizou token de \`${tokenType}\` - ${formatedUseDate}`,
+          `<@${user.id}> utilizou \`${tokenType}\` (${sourceLabel}) - ${formatedUseDate}`,
         );
 
-        const embedMessageData = [
-          `<@${user.id}> Utilizou token de \`${tokenType}\``,
-          ``,
-          `Tokens restantes:`,
-          `⚔️ **Missão Especial**: ${updatedMember.tokenMission}`,
-          `💥 **Boost**: ${updatedMember.tokenXpBoost}`,
-		  `🚀 **Superboost**: ${updatedMember.tokenSuperboost}`,
-        ];
-
-        const embedMessage = new EmbedBuilder()
-          .setThumbnail(thumbnails.tokenStar)
-          .setColor('Random')
-          .setTitle(`⚔️💥🚀 **TOKEN UTILIZADO**`)
-          .setDescription(embedMessageData.join('\n'))
-          .setTimestamp();
+        const embedMessage = buildUseTokenEmbed(result, user.id);
 
         await interaction.followUp({ embeds: [embedMessage], ephemeral: false });
-      } catch (error) {
+      } catch (error: any) {
         await interaction.editReply({
-          content: `Erro ao tentar utilizar o token:\n${error}`,
+          content: `Erro ao tentar utilizar o token:\n${error?.message || error}`,
         });
       }
     } catch (error) {

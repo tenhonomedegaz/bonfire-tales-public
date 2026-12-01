@@ -45,7 +45,7 @@ const command: IDiscordCommand = {
         await interaction.deferReply({ ephemeral: true });
       }
 
-      const email = interaction.options.getString('email', true);
+      const email = interaction.options.getString('email', true).trim().toLowerCase();
       const subscriptionPlan = interaction.options.getString('plano', true);
 
       const offer = findSubscriptionOfferById(subscriptionPlan);

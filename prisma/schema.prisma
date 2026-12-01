@@ -71,7 +71,13 @@ model Member {
   email           String   @unique
   tokenSuperboost Int      @default(0)
   tokenXpBoost    Int      @default(0)
-  tokenMission    Int      @default(0)
+  tokenMission             Int       @default(0)
+  monthlyBoostUsed         Boolean   @default(false)
+  monthlyMissionUsed       Boolean   @default(false)
+  monthlyResetAt           DateTime?
+  monthlyCycleAnchorAt     DateTime?
+  colabLastNotifiedTxId    String?
+  colabLastNotifiedCycleAt DateTime?
   isModerator     Boolean  @default(false)
   isAdmin         Boolean  @default(false)
   skipValidation  Boolean  @default(false)

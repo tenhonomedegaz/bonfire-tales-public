@@ -1,5 +1,8 @@
 import { Member } from '@/modules/members/entities/Member';
-import { IMembersRepository } from '@/modules/members/repositories/IMembersRepository';
+import {
+  IMembersRepository,
+  UpdateColabCycleStateInput,
+} from '@/modules/members/repositories/IMembersRepository';
 import { PrismaMemberMapper } from '@/modules/members/repositories/prisma/mappers/PrismaMemberMapper';
 import {
   ICreateMemberDTO,
@@ -74,5 +77,75 @@ export class PrismaMembersRepository implements IMembersRepository {
       },
     });
     return members.map(PrismaMemberMapper.toDomain);
+  }
+
+  public async consumeMonthlyBenefit(
+    memberId: string,
+    benefit: 'boost' | 'mission',
+  ): Promise<boolean> {
+    const field = benefit === 'boost' ? 'monthlyBoostUsed' : 'monthlyMissionUsed';
+    const result = await prisma.member.updateMany({
+      where: {
+        id: memberId,
+        [field]: false,
+      },
+      data: {
+        [field]: true,
+      },
+    });
+    return result.count > 0;
+  }
+
+  public async consumeReserveToken(
+    memberId: string,
+    tokenType: 'boost' | 'missão' | 'superboost',
+  ): Promise<boolean> {
+    const field =
+      tokenType === 'superboost'
+        ? 'tokenSuperboost'
+        : tokenType === 'boost'
+          ? 'tokenXpBoost'
+          : 'tokenMission';
+
+    const result = await prisma.member.updateMany({
+      where: {
+        id: memberId,
+        [field]: { gt: 0 },
+      },
+      data: {
+        [field]: { decrement: 1 },
+      },
+    });
+    return result.count > 0;
+  }
+
+  public async updateColabCycleState({
+    memberId,
+    expectedMonthlyResetAt,
+    expectedMonthlyCycleAnchorAt,
+    expectedLastNotifiedTxId,
+    expectedLastNotifiedCycleAt,
+    data,
+  }: UpdateColabCycleStateInput): Promise<boolean> {
+    const where: Record<string, unknown> = { id: memberId };
+
+    if (expectedMonthlyResetAt !== undefined) {
+      where.monthlyResetAt = expectedMonthlyResetAt;
+    }
+    if (expectedMonthlyCycleAnchorAt !== undefined) {
+      where.monthlyCycleAnchorAt = expectedMonthlyCycleAnchorAt;
+    }
+    if (expectedLastNotifiedTxId !== undefined) {
+      where.colabLastNotifiedTxId = expectedLastNotifiedTxId;
+    }
+    if (expectedLastNotifiedCycleAt !== undefined) {
+      where.colabLastNotifiedCycleAt = expectedLastNotifiedCycleAt;
+    }
+
+    const result = await prisma.member.updateMany({
+      where,
+      data,
+    });
+    return result.count > 0;
   }
 }

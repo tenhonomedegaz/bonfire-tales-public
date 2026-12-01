@@ -1,5 +1,4 @@
 import { container } from 'tsyringe';
-import ptBR, { format } from 'date-fns';
 import { EmbedBuilder } from 'discord.js';
 import { SlashCommandBuilder } from '@discordjs/builders';
 
@@ -7,7 +6,71 @@ import { IDiscordCommand } from '@/modules/discord/types';
 import { Colors } from '@/config/discord';
 import { ShowMemberByDiscordUserIdUseCase } from '@/modules/members/useCases/ShowMemberByDiscordUserIdUseCase';
 import { ShowAllActiveTransactionsByEmailUseCase } from '@/modules/transactions/useCases/ShowAllActiveTransactionsByEmailUseCase';
-import { bonfireRoles, thumbnails } from '@/config/bonfire';
+import { Member } from '@/modules/members/entities/Member';
+import { Transaction } from '@/modules/transactions/entities/Transaction';
+import { bonfireRoles, colabTierBenefits, thumbnails } from '@/config/bonfire';
+import {
+  resolveEffectiveColabState,
+  toDiscordUnixSeconds,
+} from '@/modules/members/utils/colabBenefits';
+import {
+  formatMonthlyBenefitAvailability,
+  formatNextResetDisplay,
+} from '@/modules/discord/commands/bonfire/subscription/colabNotificationEmbeds';
+import { nowInBrazil } from '@/shared/util/dateTime';
+
+export function buildColabStatusEmbed(
+  member: Member,
+  transactions: Transaction[],
+  now: Date = nowInBrazil(),
+): EmbedBuilder {
+  const colabState = resolveEffectiveColabState(member, transactions, now);
+
+  const tierName = colabState.highestTier
+    ? colabTierBenefits[colabState.highestTier].displayName
+    : colabState.parsedLatestPlan?.displayName ||
+      colabState.latestTransaction?.subscriptionPlan ||
+      '-';
+  const periodLabel = colabState.parsedLatestPlan?.periodLabel;
+  const planDisplay = periodLabel ? `${tierName} — ${periodLabel}` : tierName;
+
+  const statusDisplay =
+    colabState.activeColabTransactions.length > 1
+      ? 'Ativa (com renovação estendida)'
+      : 'Ativa';
+
+  const expUnix = colabState.effectiveExpiration
+    ? toDiscordUnixSeconds(colabState.effectiveExpiration)
+    : null;
+
+  const expirationDateDisplay = expUnix ? `<t:${expUnix}:F>` : '-';
+  const remainingTimeDisplay = expUnix ? `<t:${expUnix}:R>` : '-';
+  const nextResetDisplay = formatNextResetDisplay(colabState);
+
+  const boostAvailability = formatMonthlyBenefitAvailability(
+    colabState.eligibility.boost,
+    colabState.effectiveMonthlyBoostUsed,
+  );
+  const missionAvailability = formatMonthlyBenefitAvailability(
+    colabState.eligibility.mission,
+    colabState.effectiveMonthlyMissionUsed,
+  );
+
+  return new EmbedBuilder()
+    .setThumbnail(thumbnails.crown)
+    .setColor(Colors.green500)
+    .setTitle('👑 COLABORAÇÃO ATIVA')
+    .addFields(
+      { name: 'Plano contratado', value: planDisplay, inline: true },
+      { name: 'Estado da assinatura', value: statusDisplay, inline: true },
+      { name: 'Data de vencimento do Colab', value: expirationDateDisplay, inline: false },
+      { name: 'Tempo restante até o vencimento', value: remainingTimeDisplay, inline: true },
+      { name: 'Próximo reset dos usos mensais', value: nextResetDisplay, inline: false },
+      { name: '💥 Boost mensal', value: boostAvailability, inline: true },
+      { name: '⚔️ Aventura mensal', value: missionAvailability, inline: true },
+    )
+    .setTimestamp();
+}
 
 const commandData = new SlashCommandBuilder()
   .setName('colab')
@@ -73,33 +136,7 @@ const command: IDiscordCommand = {
         return;
       }
 
-      const embedMessage = new EmbedBuilder()
-        .setThumbnail(thumbnails.crown)
-        .setColor(Colors.green500)
-        .setTitle('COLABORAÇÕES ATIVAS')
-        .setTimestamp();
-
-      embedMessage.addFields(
-        { name: 'Tipo Colaboração', value: '\u200B', inline: true },
-        { name: 'Data Pagamento', value: '\u200B', inline: true },
-        { name: 'Data Expiração', value: '\u200B', inline: true },
-      );
-
-      transactions.forEach((transaction) => {
-        const formatedPaymentDate = format(transaction.paymentDate, 'dd/MM/yyyy', {
-          locale: ptBR,
-        });
-
-        const formatedExpirationDate = format(transaction.expirationDate, 'dd/MM/yyyy', {
-          locale: ptBR,
-        });
-
-        embedMessage.addFields(
-          { name: '\u200B', value: transaction.subscriptionPlan || '-', inline: true },
-          { name: '\u200B', value: formatedPaymentDate || '-', inline: true },
-          { name: '\u200B', value: formatedExpirationDate || '-', inline: true },
-        );
-      });
+      const embedMessage = buildColabStatusEmbed(member, transactions, nowInBrazil());
 
       await interaction.editReply({ embeds: [embedMessage] });
     } catch (error) {

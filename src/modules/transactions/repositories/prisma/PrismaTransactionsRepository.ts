@@ -1,7 +1,12 @@
 import { startOfDay } from 'date-fns';
 
+import { Member } from '@/modules/members/entities/Member';
+import { PrismaMemberMapper } from '@/modules/members/repositories/prisma/mappers/PrismaMemberMapper';
 import { Transaction } from '@/modules/transactions/entities/Transaction';
-import { ITransactionsRepository } from '@/modules/transactions/repositories/ITransactionsRepository';
+import {
+  ClaimTransactionAtomicallyInput,
+  ITransactionsRepository,
+} from '@/modules/transactions/repositories/ITransactionsRepository';
 import { PrismaTransactionMapper } from '@/modules/transactions/repositories/prisma/mappers/PrismaTransactionMapper';
 import {
   ICreateTransactionDTO,
@@ -57,11 +62,25 @@ export class PrismaTransactionsRepository implements ITransactionsRepository {
     return transactions.map(PrismaTransactionMapper.toDomain);
   }
 
+  public async findAllUnclaimedPaid(): Promise<Transaction[]> {
+    const transactions = await prisma.transaction.findMany({
+      where: {
+        claimed: false,
+        status: 1,
+      },
+    });
+    return transactions.map(PrismaTransactionMapper.toDomain);
+  }
+
   public async findUnclaimedUserTransactions({
     email,
   }: IFindUnclaimedUserTransactionsDTO): Promise<Transaction[]> {
     const transactions = await prisma.transaction.findMany({
-      where: { email, claimed: false },
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        claimed: false,
+        status: 1,
+      },
     });
     return transactions.map(PrismaTransactionMapper.toDomain);
   }
@@ -71,5 +90,64 @@ export class PrismaTransactionsRepository implements ITransactionsRepository {
       where: { transactionCode },
     });
     return transaction ? PrismaTransactionMapper.toDomain(transaction) : null;
+  }
+
+  public async claimTransactionAtomically({
+    transactionId,
+    memberId,
+    claimedAt,
+    tokenMissionIncrement = 0,
+    tokenXpBoostIncrement = 0,
+    tokenSuperboostIncrement = 0,
+    memberCyclePatch,
+  }: ClaimTransactionAtomicallyInput): Promise<{ claimed: boolean; member: Member | null }> {
+    return prisma.$transaction(async (tx) => {
+      const claimResult = await tx.transaction.updateMany({
+        where: {
+          id: transactionId,
+          claimed: false,
+          status: 1,
+        },
+        data: {
+          claimed: true,
+          claimedAt,
+        },
+      });
+
+      if (claimResult.count === 0) {
+        const existingMember = await tx.member.findUnique({ where: { id: memberId } });
+        return {
+          claimed: false,
+          member: existingMember ? PrismaMemberMapper.toDomain(existingMember) : null,
+        };
+      }
+
+      const memberUpdateData: Record<string, unknown> = {};
+      if (tokenMissionIncrement > 0) {
+        memberUpdateData.tokenMission = { increment: tokenMissionIncrement };
+      }
+      if (tokenXpBoostIncrement > 0) {
+        memberUpdateData.tokenXpBoost = { increment: tokenXpBoostIncrement };
+      }
+      if (tokenSuperboostIncrement > 0) {
+        memberUpdateData.tokenSuperboost = { increment: tokenSuperboostIncrement };
+      }
+      if (memberCyclePatch) {
+        Object.assign(memberUpdateData, memberCyclePatch);
+      }
+
+      const updatedMember =
+        Object.keys(memberUpdateData).length > 0
+          ? await tx.member.update({
+              where: { id: memberId },
+              data: memberUpdateData,
+            })
+          : await tx.member.findUnique({ where: { id: memberId } });
+
+      return {
+        claimed: true,
+        member: updatedMember ? PrismaMemberMapper.toDomain(updatedMember) : null,
+      };
+    });
   }
 }

@@ -7,7 +7,12 @@ import { EmbedBuilder } from 'discord.js';
 import { IBaseJob, BotClient } from '@/shared/providers/SchedulerProvider/models/IBaseJob';
 import { ILoggerProvider } from '@/shared/providers/LoggerProvider/models/ILoggerProvider';
 import { ShowMembersWithActiveSubscriptionUseCase } from '@/modules/members/useCases/ShowMembersWithActiveSubscriptionUseCase';
+import { SyncMemberColabCycleUseCase } from '@/modules/members/useCases/SyncMemberColabCycleUseCase';
 import { ClaimTransactionsTokensUseCase } from '@/modules/transactions/useCases/ClaimTransactionsTokensUseCase';
+import { ITransactionsRepository } from '@/modules/transactions/repositories/ITransactionsRepository';
+import { IMembersRepository } from '@/modules/members/repositories/IMembersRepository';
+import { isColabTransaction } from '@/modules/members/utils/colabBenefits';
+import { buildColabNotificationEmbed } from '@/modules/discord/commands/bonfire/subscription/colabNotificationEmbeds';
 import { bonfireChannels, bonfireRoles } from '@/config/bonfire';
 import { createSubscriptionInfoEmbedMessages } from '@/modules/discord/commands/bonfire/subscription/subscriptionEmbeds';
 import { findBonfireLogChannel } from '@/modules/discord/util';
@@ -119,14 +124,45 @@ export class ValidadeMembersJob implements IBaseJob {
         (discordSubscriber) => discordSubscriber.discordUserId,
       );
 
+      const syncMemberColabCycle = container.resolve(SyncMemberColabCycleUseCase);
       const claimTransactionsTokens = container.resolve(ClaimTransactionsTokensUseCase);
+      const transactionsRepository = container.resolve<ITransactionsRepository>(
+        'TransactionsRepository',
+      );
+      const membersRepository = container.resolve<IMembersRepository>('MembersRepository');
+
+      const processedMemberIds = new Set<string>();
+      const monthlyResetUsersIds: string[] = [];
+
       for (const subscriber of activeSubscribers) {
         try {
-          await claimTransactionsTokens.execute(subscriber);
+          processedMemberIds.add(subscriber.id);
+          const syncResult = await syncMemberColabCycle.execute(subscriber);
           const guildMember = guildMembers.get(subscriber.discordUserId);
           if (guildMember && !guildMember.roles.cache.has(subscriberRole.id)) {
             await guildMember.roles.add(subscriberRole);
             activatedSubscriberUsersIds.push(subscriber.discordUserId);
+          }
+
+          if (syncResult.notificationEvent === 'monthly_reset') {
+            monthlyResetUsersIds.push(subscriber.discordUserId);
+          }
+
+          if (syncResult.notificationEvent && guildMember) {
+            try {
+              const notificationEmbed = buildColabNotificationEmbed({
+                event: syncResult.notificationEvent,
+                member: syncResult.member,
+                colabState: syncResult.colabState,
+              });
+              await guildMember.send({ embeds: [notificationEmbed] });
+            } catch (dmError) {
+              logger.log(
+                'warn',
+                `Não foi possível enviar DM (${syncResult.notificationEvent}) para ${subscriber.discordUserTag} - ${subscriber.discordUserId}`,
+                dmError,
+              );
+            }
           }
         } catch (error) {
           logger.log(
@@ -136,6 +172,41 @@ export class ValidadeMembersJob implements IBaseJob {
           );
           errorLines.push(`- Erro ao ativar beneficios para <@${subscriber.discordUserId}>: ${error}`);
         }
+      }
+
+      // Entrega compras avulsas (ex: tokens avulsos) para membros sem Colab ativo
+      try {
+        const allUnclaimedPaid = await transactionsRepository.findAllUnclaimedPaid();
+        const standaloneEmails = [
+          ...new Set(
+            allUnclaimedPaid
+              .filter((tx) => !isColabTransaction(tx))
+              .map((tx) => tx.email.toLowerCase()),
+          ),
+        ];
+
+        if (standaloneEmails.length > 0) {
+          const standaloneMembers = await membersRepository.findAllByEmails({
+            emails: standaloneEmails,
+          });
+          for (const member of standaloneMembers) {
+            if (processedMemberIds.has(member.id)) continue;
+            try {
+              await claimTransactionsTokens.execute(member);
+            } catch (error) {
+              logger.log(
+                'error',
+                `Erro ao entregar tokens avulsos para ${member.discordUserTag} - ${member.discordUserId}`,
+                error,
+              );
+              errorLines.push(
+                `- Erro ao entregar tokens avulsos para <@${member.discordUserId}>: ${error}`,
+              );
+            }
+          }
+        }
+      } catch (error) {
+        logger.log('error', 'Erro ao processar compras avulsas pendentes no ValidadeMembersJob', error);
       }
 
       const expiredDiscordUsers = guildMembers.filter(
@@ -168,10 +239,18 @@ export class ValidadeMembersJob implements IBaseJob {
             'Lembramos que o uso do servidor é totalmente gratuito e o dinheiro investido é para a manutenção do próprio. Agradecemos imensamente o apoio.',
           ];
 
-          await member.send({
-            content: message.join('\n'),
-            embeds: subscriptionEmbeds,
-          });
+          try {
+            await member.send({
+              content: message.join('\n'),
+              embeds: subscriptionEmbeds,
+            });
+          } catch (dmError) {
+            logger.log(
+              'warn',
+              `Não foi possível enviar DM de expiração para ${member.user.tag} - ${member.user.id}`,
+              dmError,
+            );
+          }
 
           if (countBatchSize === batchSize) {
             countBatchSize = 1;
@@ -208,6 +287,11 @@ export class ValidadeMembersJob implements IBaseJob {
           ? activatedSubscriberUsersIds.map((userId) => `🟢 <@${userId}>`).join('\n')
           : 'Nenhum novo pagamento para ativar',
         '',
+        '**Ciclo mensal de Colab renovado:**',
+        monthlyResetUsersIds.length > 0
+          ? monthlyResetUsersIds.map((userId) => `🗓️ <@${userId}>`).join('\n')
+          : 'Nenhuma virada de ciclo neste processamento',
+        '',
         '**Colaborador removido por assinatura expirada:**',
         expiredRemovedUsersIds.length > 0
           ? expiredRemovedUsersIds.map((userId) => `🟣 <@${userId}>`).join('\n')
@@ -227,6 +311,7 @@ export class ValidadeMembersJob implements IBaseJob {
       if (
         guaranteedStaffUsers.length > 0 ||
         activatedSubscriberUsersIds.length > 0 ||
+        monthlyResetUsersIds.length > 0 ||
         expiredRemovedUsersIds.length > 0 ||
         errorLines.length > 0
       ) {

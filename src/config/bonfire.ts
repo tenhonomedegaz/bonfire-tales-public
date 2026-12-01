@@ -105,8 +105,32 @@ export const shopList = [
 
 // =========================
 //  BASE SUBSCRIPTION PRODUCTS
-//  These determine how many tokens each TIER grants monthly.
+//  Standalone token purchases grant reserve tokens.
+//  Colab subscriptions grant monthly free uses (not reserve tokens).
 // =========================
+
+export type ColabTier = 'conde' | 'marques' | 'duque';
+
+export const colabTierBenefits: Record<
+  ColabTier,
+  { monthlyBoost: boolean; monthlyMission: boolean; displayName: string }
+> = {
+  conde: {
+    monthlyBoost: false,
+    monthlyMission: false,
+    displayName: 'Conde / Condessa',
+  },
+  marques: {
+    monthlyBoost: false,
+    monthlyMission: true,
+    displayName: 'Marquês / Marquesa',
+  },
+  duque: {
+    monthlyBoost: true,
+    monthlyMission: true,
+    displayName: 'Duque / Duquesa',
+  },
+};
 
 export const bonfireProducts = [
   {
@@ -154,49 +178,49 @@ export const bonfireProducts = [
   {
     subscriptionPlanName: 'colaborador-marques-1m',
     tokenXpBoost: 0,
-    tokenMission: 1,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-marques-3m',
     tokenXpBoost: 0,
-    tokenMission: 3,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-marques-6m',
     tokenXpBoost: 0,
-    tokenMission: 6,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-marques-12m',
     tokenXpBoost: 0,
-    tokenMission: 12,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-duque-1m',
-    tokenXpBoost: 1,
-    tokenMission: 1,
+    tokenXpBoost: 0,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-duque-3m',
-    tokenXpBoost: 3,
-    tokenMission: 3,
+    tokenXpBoost: 0,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-duque-6m',
-    tokenXpBoost: 6,
-    tokenMission: 6,
+    tokenXpBoost: 0,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
   {
     subscriptionPlanName: 'colaborador-duque-12m',
-    tokenXpBoost: 12,
-    tokenMission: 12,
+    tokenXpBoost: 0,
+    tokenMission: 0,
     tokenSuperboost: 0,
   },
 ];

@@ -38,9 +38,15 @@ export class CreateMemberUseCase implements IBaseUseCase {
       discordUserId,
       discordUserTag,
       email: email.toLowerCase(),
-	  tokenSuperboost,
+      tokenSuperboost,
       tokenXpBoost,
       tokenMission,
+      monthlyBoostUsed: false,
+      monthlyMissionUsed: false,
+      monthlyResetAt: null,
+      monthlyCycleAnchorAt: null,
+      colabLastNotifiedTxId: null,
+      colabLastNotifiedCycleAt: null,
       isModerator,
     });
 
